@@ -1,8 +1,16 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Firebase Web App configuration supplied by the owner.
+import {
+  getAuth, onAuthStateChanged,
+  signInWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+import {
+  getFirestore, collection, addDoc, getDocs,
+  doc, updateDoc, query, orderBy,
+  onSnapshot, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
 const firebaseConfig = {
   apiKey: "AIzaSyA4mDGe4IFM1HG26bEAIWHWgxN4th1uhvo",
   authDomain: "sivanya-fancy-world.firebaseapp.com",
@@ -13,106 +21,425 @@ const firebaseConfig = {
 };
 
 const OWNER_EMAIL = "sivanyafancyworld@gmail.com";
+const WHATSAPP_NUMBER = "916381630682";
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
 const $ = id => document.getElementById(id);
+
 let productsCache = [];
+let cart = new Map();
 let stopOrders = null;
 
+function safeText(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function money(value) {
+  return Number(value || 0).toFixed(2);
+}
+
+// SHOP / OWNER TABS
 $("shopTab").onclick = () => showTab("shop");
 $("ownerTab").onclick = () => showTab("owner");
+
 function showTab(tab) {
   $("shopView").classList.toggle("hidden", tab !== "shop");
   $("ownerView").classList.toggle("hidden", tab !== "owner");
   $("shopTab").classList.toggle("active", tab === "shop");
   $("ownerTab").classList.toggle("active", tab === "owner");
 }
+
 $("search").addEventListener("input", renderProducts);
 
-function safeText(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+// CUSTOMER DETAILS
+function setupCustomerFields() {
+  if ($("customerName") && $("customerPhone")) return;
 
+  const checkout = $("checkoutBtn");
+
+  const fields = document.createElement("div");
+  fields.innerHTML = `
+    <input id="customerName" class="search"
+      placeholder="உங்கள் பெயர்" maxlength="60">
+    <input id="customerPhone" class="search"
+      type="tel" inputmode="numeric" maxlength="10"
+      placeholder="10 இலக்க மொபைல் எண்">
+  `;
+
+  checkout.parentNode.insertBefore(fields, checkout);
+}
+
+// LOAD PRODUCTS
 async function loadProducts() {
   try {
     const snap = await getDocs(collection(db, "Products"));
-    productsCache = snap.docs.map(d => ({id:d.id,...d.data()}));
+
+    productsCache = snap.docs.map(d => ({
+      id: d.id,
+      ...d.data()
+    }));
+
     renderProducts();
-  } catch (e) {
-    $("products").innerHTML = `<p>பொருட்களை ஏற்ற முடியவில்லை: ${safeText(e.message)}</p>`;
+  } catch (error) {
+    $("products").innerHTML =
+      `<p>பொருட்களை ஏற்ற முடியவில்லை: ${safeText(error.message)}</p>`;
   }
 }
+
+// DISPLAY PRODUCTS
 function renderProducts() {
   const term = ($("search").value || "").toLowerCase();
-  const list = productsCache.filter(p => `${p.name||p.Name||""} ${p.category||""}`.toLowerCase().includes(term));
-  $("products").innerHTML = list.length ? list.map(p => {
-    const name = p.name || p.Name || "Product";
-    const price = Number(p.price ?? p.Price ?? 0);
-    const stock = Number(p.stock ?? 0);
-    const image = p.imageUrl || "";
-    return `<article class="product">
-      ${image ? `<img src="${safeText(image)}" alt="${safeText(name)}" onerror="this.style.display='none'">` : `<div class="placeholder">🎁</div>`}
-      <h3>${safeText(name)}</h3><div class="muted">${safeText(p.category||"Fancy Items")}</div>
-      <p class="price">₹${price.toFixed(2)}</p><p class="muted">${stock>0?`இருப்பு: ${stock}`:"தற்போது இருப்பில் இல்லை"}</p>
-      <button class="primary" ${stock<=0?"disabled":""} data-order="${safeText(p.id)}">WhatsApp Order</button>
-    </article>`;
-  }).join("") : "<p>பொருட்கள் இன்னும் சேர்க்கப்படவில்லை.</p>";
-  document.querySelectorAll("[data-order]").forEach(b => b.onclick = () => {
-    const p = productsCache.find(x => x.id === b.dataset.order);
-    const name = p?.name || p?.Name || "Product";
-    const price = Number(p?.price ?? p?.Price ?? 0);
-    const msg = `வணக்கம் SIVANYA FANCY WORLD, ${name} பொருள் வேண்டும். விலை: ₹${price}`;
-    window.open(`https://wa.me/916381630682?text=${encodeURIComponent(msg)}`,"_blank");
+
+  const list = productsCache.filter(p =>
+    `${p.name || p.Name || ""} ${p.category || ""}`
+      .toLowerCase().includes(term)
+  );
+
+  $("products").innerHTML = list.length
+    ? list.map(p => {
+        const name = p.name || p.Name || "Product";
+        const price = Number(p.price ?? p.Price ?? 0);
+        const stock = Number(p.stock ?? 0);
+        const image = p.imageUrl || "";
+
+        return `
+          <article class="product">
+            ${
+              image
+                ? `<img src="${safeText(image)}"
+                    alt="${safeText(name)}"
+                    onerror="this.style.display='none'">`
+                : `<div class="placeholder">🎁</div>`
+            }
+
+            <h3>${safeText(name)}</h3>
+            <div class="muted">${safeText(p.category || "Fancy Items")}</div>
+            <p class="price">₹${money(price)}</p>
+            <p class="muted">இருப்பு: ${stock}</p>
+
+            <button class="primary"
+              data-add="${safeText(p.id)}"
+              ${stock <= 0 ? "disabled" : ""}>
+              🛒 Cart-ல் சேர்க்கவும்
+            </button>
+          </article>
+        `;
+      }).join("")
+    : "<p>பொருட்கள் இன்னும் சேர்க்கப்படவில்லை.</p>";
+
+  document.querySelectorAll("[data-add]").forEach(button => {
+    button.onclick = () => addToCart(button.dataset.add);
   });
 }
 
+// ADD PRODUCT TO CART
+function addToCart(id) {
+  const product = productsCache.find(p => p.id === id);
+  if (!product) return;
+
+  const stock = Number(product.stock || 0);
+  const existing = cart.get(id);
+  const quantity = existing ? existing.quantity : 0;
+
+  if (quantity >= stock) {
+    alert("இந்தப் பொருளின் இருப்பு போதுமானதாக இல்லை.");
+    return;
+  }
+
+  cart.set(id, {
+    product,
+    quantity: quantity + 1
+  });
+
+  renderCart();
+}
+
+// CHANGE QUANTITY
+function changeQuantity(id, change) {
+  const item = cart.get(id);
+  if (!item) return;
+
+  const stock = Number(item.product.stock || 0);
+  const next = item.quantity + change;
+
+  if (next <= 0) {
+    cart.delete(id);
+  } else if (next <= stock) {
+    item.quantity = next;
+    cart.set(id, item);
+  } else {
+    alert("இருப்பு அளவை விட அதிகமாக தேர்வு செய்ய முடியாது.");
+  }
+
+  renderCart();
+}
+
+// RENDER CART
+function renderCart() {
+  const items = [...cart.entries()];
+
+  const count = items.reduce(
+    (sum, [, item]) => sum + item.quantity, 0
+  );
+
+  const total = items.reduce(
+    (sum, [, item]) =>
+      sum + Number(item.product.price ?? item.product.Price ?? 0) * item.quantity,
+    0
+  );
+
+  $("cartCount").textContent = count;
+  $("cartTotal").textContent = money(total);
+
+  $("cartItems").innerHTML = items.length
+    ? items.map(([id, item]) => {
+        const p = item.product;
+        const price = Number(p.price ?? p.Price ?? 0);
+
+        return `
+          <div class="cart-item">
+            <b>${safeText(p.name || p.Name || "Product")}</b>
+            <p>ஒரு பொருள்: ₹${money(price)}</p>
+
+            <button type="button" data-minus="${safeText(id)}">−</button>
+            <b>${item.quantity}</b>
+            <button type="button" data-plus="${safeText(id)}">+</button>
+
+            <p>மொத்தம்: ₹${money(price * item.quantity)}</p>
+          </div>
+        `;
+      }).join("")
+    : "<p>இன்னும் பொருட்கள் தேர்வு செய்யப்படவில்லை.</p>";
+
+  document.querySelectorAll("[data-minus]").forEach(button => {
+    button.onclick = () => changeQuantity(button.dataset.minus, -1);
+  });
+
+  document.querySelectorAll("[data-plus]").forEach(button => {
+    button.onclick = () => changeQuantity(button.dataset.plus, 1);
+  });
+
+  $("checkoutBtn").disabled = items.length === 0;
+}
+
+// CHECKOUT
+setupCustomerFields();
+
+$("checkoutBtn").addEventListener("click", async () => {
+  if (cart.size === 0) {
+    alert("முதலில் பொருட்களைத் தேர்வு செய்யுங்கள்.");
+    return;
+  }
+
+  const customerName = $("customerName").value.trim();
+  const phone = $("customerPhone").value.trim();
+
+  if (!customerName) {
+    alert("உங்கள் பெயரை உள்ளிடுங்கள்.");
+    return;
+  }
+
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    alert("சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடுங்கள்.");
+    return;
+  }
+
+  const items = [...cart.values()].map(item => {
+    const p = item.product;
+    const price = Number(p.price ?? p.Price ?? 0);
+
+    return {
+      productId: p.id,
+      productName: p.name || p.Name || "Product",
+      price,
+      quantity: item.quantity,
+      subtotal: price * item.quantity
+    };
+  });
+
+  const total = items.reduce(
+    (sum, item) => sum + item.subtotal, 0
+  );
+
+  const message = [
+    "🎀 SIVANYA FANCY WORLD",
+    "புதிய ஆர்டர்",
+    "",
+    `வாடிக்கையாளர்: ${customerName}`,
+    `மொபைல்: ${phone}`,
+    "",
+    "📦 ஆர்டர் விவரங்கள்:"
+  ];
+
+  items.forEach((item, index) => {
+    message.push(
+      `${index + 1}. ${item.productName}`,
+      `   விலை: ₹${money(item.price)}`,
+      `   அளவு: ${item.quantity}`,
+      `   தொகை: ₹${money(item.subtotal)}`,
+      ""
+    );
+  });
+
+  message.push(
+    `மொத்த பொருட்கள்: ${items.reduce((s, i) => s + i.quantity, 0)}`,
+    `மொத்த ஆர்டர் தொகை: ₹${money(total)}`,
+    "",
+    "நன்றி! ❤️"
+  );
+
+  const whatsappUrl =
+    `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message.join("\n"))}`;
+
+  const button = $("checkoutBtn");
+  button.disabled = true;
+  button.textContent = "ஆர்டர் சேமிக்கப்படுகிறது...";
+
+  try {
+    await addDoc(collection(db, "orders"), {
+      customerName,
+      phone,
+      items,
+      total,
+      status: "New",
+      createdAt: serverTimestamp()
+    });
+
+    cart.clear();
+    renderCart();
+
+    alert("உங்கள் ஆர்டர் பதிவு செய்யப்பட்டது. WhatsApp திறக்கப்படுகிறது.");
+
+    window.location.href = whatsappUrl;
+
+  } catch (error) {
+    alert("ஆர்டர் சேமிக்க முடியவில்லை: " + error.message);
+  } finally {
+    button.textContent = "WhatsApp மூலம் Order செய்யவும்";
+    button.disabled = cart.size === 0;
+  }
+});
+
+// OWNER LOGIN
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
+
   $("authMessage").textContent = "உள்நுழைகிறது...";
+
   try {
-    const cred = await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+    const cred = await signInWithEmailAndPassword(
+      auth,
+      $("email").value.trim(),
+      $("password").value
+    );
+
     if (cred.user.email?.toLowerCase() !== OWNER_EMAIL) {
       await signOut(auth);
       throw new Error("இந்த மின்னஞ்சலுக்கு Owner அனுமதி இல்லை.");
     }
+
     $("authMessage").textContent = "Owner Login வெற்றி!";
-  } catch (err) { $("authMessage").textContent = "Login தோல்வி: " + err.message; }
+  } catch (error) {
+    $("authMessage").textContent =
+      "Login தோல்வி: " + error.message;
+  }
 });
+
 $("logoutBtn").onclick = () => signOut(auth);
 
+// AUTH STATE
 onAuthStateChanged(auth, user => {
-  const isOwner = !!user && user.email?.toLowerCase() === OWNER_EMAIL;
+  const isOwner =
+    !!user && user.email?.toLowerCase() === OWNER_EMAIL;
+
   $("adminPanel").classList.toggle("hidden", !isOwner);
   $("logoutBtn").classList.toggle("hidden", !isOwner);
   $("loginForm").classList.toggle("hidden", isOwner);
-  if (stopOrders) { stopOrders(); stopOrders = null; }
+
+  if (stopOrders) {
+    stopOrders();
+    stopOrders = null;
+  }
+
   if (isOwner) watchOrders();
 });
 
+// ADD PRODUCT
 $("productForm").addEventListener("submit", async e => {
   e.preventDefault();
+
   try {
-    await addDoc(collection(db,"Products"), {
-      name:$("pName").value.trim(), category:$("pCategory").value.trim().toLowerCase(),
-      price:Number($("pPrice").value), stock:Number($("pStock").value),
-      imageUrl:$("pImage").value.trim(), updatedAt:serverTimestamp()
+    await addDoc(collection(db, "Products"), {
+      name: $("pName").value.trim(),
+      category: $("pCategory").value.trim().toLowerCase(),
+      price: Number($("pPrice").value),
+      stock: Number($("pStock").value),
+      imageUrl: $("pImage").value.trim(),
+      updatedAt: serverTimestamp()
     });
-    $("productForm").reset(); $("authMessage").textContent = "பொருள் சேமிக்கப்பட்டது.";
+
+    $("productForm").reset();
+    $("authMessage").textContent = "பொருள் சேமிக்கப்பட்டது.";
+
     await loadProducts();
-  } catch(err) { $("authMessage").textContent = "சேமிக்க முடியவில்லை: "+err.message; }
+  } catch (error) {
+    $("authMessage").textContent =
+      "சேமிக்க முடியவில்லை: " + error.message;
+  }
 });
 
+// OWNER ORDERS
 function watchOrders() {
-  const q = query(collection(db,"orders"), orderBy("createdAt","desc"));
+  const q = query(
+    collection(db, "orders"),
+    orderBy("createdAt", "desc")
+  );
+
   stopOrders = onSnapshot(q, snap => {
-    $("orders").innerHTML = snap.empty ? "<p>இன்னும் ஆர்டர்கள் இல்லை.</p>" : snap.docs.map(d => {
-      const o=d.data();
-      return `<div class="order"><b>${safeText(o.customerName)}</b><br>${safeText(o.phone)}<br>${safeText(o.productName)}<br>மொத்தம்: ₹${safeText(o.total)}<br>Status: ${safeText(o.status)}<br><button data-done="${d.id}">Completed</button></div>`;
-    }).join("");
-    document.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
-      try { await updateDoc(doc(db,"orders",b.dataset.done),{status:"Completed"}); }
-      catch(e){ alert("Update error: "+e.message); }
+    $("orders").innerHTML = snap.empty
+      ? "<p>இன்னும் ஆர்டர்கள் இல்லை.</p>"
+      : snap.docs.map(d => {
+          const o = d.data();
+
+          const itemList = (o.items || []).map(item =>
+            `<p>${safeText(item.productName)} × ${safeText(item.quantity)}
+            — ₹${money(item.subtotal)}</p>`
+          ).join("");
+
+          return `
+            <div class="order">
+              <b>${safeText(o.customerName)}</b>
+              <p>மொபைல்: ${safeText(o.phone)}</p>
+              ${itemList}
+              <b>மொத்தம்: ₹${money(o.total)}</b>
+              <p>Status: ${safeText(o.status)}</p>
+              <button data-done="${safeText(d.id)}">Completed</button>
+            </div>
+          `;
+        }).join("");
+
+    document.querySelectorAll("[data-done]").forEach(button => {
+      button.onclick = async () => {
+        try {
+          await updateDoc(
+            doc(db, "orders", button.dataset.done),
+            { status: "Completed" }
+          );
+        } catch (error) {
+          alert("Update error: " + error.message);
+        }
+      };
     });
-  }, err => $("orders").textContent = "Orders error: "+err.message);
+  }, error => {
+    $("orders").textContent = "Orders error: " + error.message;
+  });
 }
 
 loadProducts();
+renderCart();
