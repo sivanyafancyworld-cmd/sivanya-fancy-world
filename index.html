@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ta">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SIVANYA FANCY WORLD</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">🎀 SIVANYA FANCY WORLD</div>
+  <div class="sub">காளிப்பட்டி • Fancy | Cosmetics | Gifts | Stationery</div>
+  <nav><button id="shopTab" class="active">Shop</button><button id="ownerTab">Owner Login</button></nav>
+</header>
+
+<main>
+  <section id="shopView">
+    <div class="hero"><h1>அழகான தேர்வுகள்… அன்பான விலைகள்!</h1><p>உங்களுக்கு பிடித்த பொருட்களைத் தேர்வு செய்து WhatsApp மூலம் ஆர்டர் செய்யுங்கள்.</p></div>
+    <input id="search" class="search" placeholder="பொருளைத் தேடுங்கள்...">
+    <div id="products" class="products"><p>பொருட்கள் ஏற்றப்படுகிறது...</p></div>
+  </section>
+
+  <section id="ownerView" class="hidden">
+    <div class="panel">
+      <h2>Owner Login</h2>
+      <p class="muted">கடை நிர்வாகி மின்னஞ்சல் மற்றும் கடவுச்சொல்லைப் பயன்படுத்தி உள்நுழையவும்.</p>
+      <form id="loginForm">
+        <input id="email" type="email" placeholder="Owner email" required>
+        <input id="password" type="password" placeholder="Password" required>
+        <button class="primary">Login</button>
+      </form>
+      <button id="logoutBtn" class="secondary hidden">Logout</button>
+      <p id="authMessage" class="message"></p>
+    </div>
+    <div id="adminPanel" class="hidden">
+      <div class="panel">
+        <h2>புதிய பொருள் / விலை / இருப்பு</h2>
+        <form id="productForm">
+          <input id="pName" placeholder="பொருளின் பெயர்" required>
+          <input id="pCategory" placeholder="Category (cosmetics / jewellery / toys...)" required>
+          <input id="pPrice" type="number" min="0" step="0.01" placeholder="விலை ₹" required>
+          <input id="pStock" type="number" min="0" step="1" placeholder="Stock" required>
+          <input id="pImage" type="url" placeholder="Image URL (விருப்பம்)">
+          <button class="primary">பொருளைச் சேமிக்கவும்</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>Orders</h2><div id="orders"><p>ஆர்டர்கள் ஏற்றப்படுகிறது...</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>© SIVANYA FANCY WORLD</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
