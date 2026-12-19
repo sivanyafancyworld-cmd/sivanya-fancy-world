@@ -576,20 +576,4 @@ function watchOrders() {
 loadProducts();
 renderCart();
 
-          await confirmOrder(button.dataset.confirm);
-          alert("Order Confirm செய்யப்பட்டது. Stock குறைக்கப்பட்டது.");
-        } catch (error) {
-          alert(error.message);
-          button.disabled = false;
-        }
-      };
-    });
-
-    }, error => {
-    $("orders").textContent = "Orders error: " + error.message;
-  });
-}
-
-loadProducts();
-renderCart();
-
+          
