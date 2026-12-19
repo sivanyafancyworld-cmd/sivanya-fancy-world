@@ -396,6 +396,7 @@ $("productForm").addEventListener("submit", async e => {
 
 // OWNER ORDERS
 
+
 async function confirmOrder(orderId) {
   await runTransaction(db, async transaction => {
     const orderRef = doc(db, "orders", orderId);
@@ -433,10 +434,7 @@ async function confirmOrder(orderId) {
         throw new Error(item.productName + " இருப்பு போதவில்லை.");
       }
 
-      updates.push({
-        ref: refs[i],
-        stock: stock - qty
-      });
+      updates.push({ ref: refs[i], stock: stock - qty });
     }
 
     updates.forEach(item => {
@@ -448,13 +446,67 @@ async function confirmOrder(orderId) {
 
     transaction.update(orderRef, {
       status: "Confirmed",
-      confirmedAt: serverTimestamp()
+      confirmedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
     });
   });
 
   await loadProducts();
 }
 
+// STATUS UPDATE + WHATSAPP MESSAGE
+async function updateOrderStatus(orderId, nextStatus, waWindow) {
+  try {
+    if (nextStatus === "Confirmed") {
+      await confirmOrder(orderId);
+    } else {
+      await updateDoc(doc(db, "orders", orderId), {
+        status: nextStatus,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    const snap = await getDocs(collection(db, "orders"));
+    const orderDoc = snap.docs.find(d => d.id === orderId);
+
+    if (!orderDoc) throw new Error("Order கிடைக்கவில்லை.");
+
+    const order = orderDoc.data();
+    const phone = String(order.phone || "").replace(/\D/g, "");
+
+    const statusTamil = {
+      Confirmed: "உங்கள் ஆர்டர் உறுதி செய்யப்பட்டுள்ளது.",
+      Ready: "உங்கள் பொருட்கள் தயார் நிலையில் உள்ளன.",
+      Delivered: "உங்கள் ஆர்டர் வழங்கப்பட்டது. நன்றி!"
+    };
+
+    const message = [
+      "🎀 SIVANYA FANCY WORLD",
+      "",
+      `வணக்கம் ${order.customerName}!`,
+      statusTamil[nextStatus],
+      "",
+      `ஆர்டர் தொகை: ₹${money(order.total)}`,
+      `ஆர்டர் நிலை: ${nextStatus}`,
+      "",
+      "எங்களைத் தேர்வு செய்ததற்கு நன்றி! ❤️"
+    ].join("\n");
+
+    if (/^[6-9]\d{9}$/.test(phone) && waWindow) {
+      waWindow.location.href =
+        `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`;
+    } else {
+      if (waWindow) waWindow.close();
+      alert("Status மாற்றப்பட்டது. WhatsApp திறக்க முடியவில்லை.");
+    }
+
+  } catch (error) {
+    if (waWindow) waWindow.close();
+    alert("Status மாற்ற முடியவில்லை: " + error.message);
+  }
+}
+
+// OWNER ORDERS DISPLAY
 function watchOrders() {
   const q = query(
     collection(db, "orders"),
@@ -469,31 +521,61 @@ function watchOrders() {
           const status = o.status || "New";
 
           const list = (o.items || []).map(item =>
-            `<p>${safeText(item.productName)} × ${safeText(item.quantity)}
-            — ₹${money(item.subtotal)}</p>`
+            `<p>${safeText(item.productName)} ×
+            ${safeText(item.quantity)} — ₹${money(item.subtotal)}</p>`
           ).join("");
+
+          let nextButton = "";
+
+          if (status === "New") {
+            nextButton = `<button data-status="Confirmed"
+              data-id="${d.id}">Confirm Order</button>`;
+          } else if (status === "Confirmed") {
+            nextButton = `<button data-status="Ready"
+              data-id="${d.id}">Ready</button>`;
+          } else if (status === "Ready") {
+            nextButton = `<button data-status="Delivered"
+              data-id="${d.id}">Delivered</button>`;
+          }
 
           return `
             <div class="order">
-              <b>${safeText(o.customerName)}</b>
+              <h3>${safeText(o.customerName)}</h3>
               <p>மொபைல்: ${safeText(o.phone)}</p>
               ${list}
-              <b>மொத்தம்: ₹${money(o.total)}</b>
-              <p>நிலை: ${safeText(status)}</p>
-              ${status === "New"
-                ? `<button data-confirm="${d.id}">Order Confirm</button>`
-                : ""}
+              <h3>மொத்தம்: ₹${money(o.total)}</h3>
+              <p>நிலை: <b>${safeText(status)}</b></p>
+              ${nextButton}
             </div>
           `;
         }).join("");
 
-    document.querySelectorAll("[data-confirm]").forEach(button => {
+    document.querySelectorAll("[data-status]").forEach(button => {
       button.onclick = async () => {
-        if (!confirm("Order Confirm செய்யவா? Stock குறைக்கப்படும்.")) return;
+        const nextStatus = button.dataset.status;
+        const orderId = button.dataset.id;
+
+        if (!confirm(`${nextStatus} என மாற்றி WhatsApp தகவல் அனுப்பவா?`)) {
+          return;
+        }
+
+        // Open a window immediately to avoid popup blocking.
+        const waWindow = window.open("about:blank", "_blank");
 
         button.disabled = true;
 
-        try {
+        await updateOrderStatus(orderId, nextStatus, waWindow);
+      };
+    });
+
+  }, error => {
+    $("orders").textContent = "Orders error: " + error.message;
+  });
+}
+
+loadProducts();
+renderCart();
+
           await confirmOrder(button.dataset.confirm);
           alert("Order Confirm செய்யப்பட்டது. Stock குறைக்கப்பட்டது.");
         } catch (error) {
