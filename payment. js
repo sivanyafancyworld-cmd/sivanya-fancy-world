@@ -1,0 +1,97 @@
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
+import {
+  getFirestore,
+  doc,
+  getDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA4mDGe4IFM1HG26bEAIWHWgxN4th1uhvo",
+  authDomain: "sivanya-fancy-world.firebaseapp.com",
+  projectId: "sivanya-fancy-world",
+  storageBucket: "sivanya-fancy-world.firebasestorage.app",
+  messagingSenderId: "1065861088244",
+  appId: "1:1065861088244:web:1d120702f645463bbc6fa1"
+};
+
+const WHATSAPP_NUMBER = "916381630682";
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+
+async function loadPayment() {
+  try {
+    const token = new URLSearchParams(
+      window.location.search
+    ).get("token");
+
+    if (!token || !/^[a-f0-9]{32}$/i.test(token)) {
+      throw new Error("தவறான Payment Link.");
+    }
+
+    const snap = await getDoc(
+      doc(db, "paymentSessions", token)
+    );
+
+    if (!snap.exists()) {
+      throw new Error("Payment விவரங்கள் கிடைக்கவில்லை.");
+    }
+
+    const payment = snap.data();
+
+    if (
+      payment.token !== token ||
+      !Number.isFinite(Number(payment.amount)) ||
+      Number(payment.amount) <= 0
+    ) {
+      throw new Error("Payment விவரங்கள் சரியாக இல்லை.");
+    }
+
+    $("amount").textContent =
+      Number(payment.amount).toFixed(2);
+
+    $("paymentName").textContent =
+      "பெயர்: " + payment.paymentName;
+
+    $("upiId").textContent =
+      "UPI ID: " + payment.upiId;
+
+    $("qrImage").src = payment.qrUrl;
+
+    const params = new URLSearchParams({
+      pa: payment.upiId,
+      pn: payment.paymentName,
+      am: Number(payment.amount).toFixed(2),
+      cu: "INR",
+      tn: "SIVANYA FANCY WORLD Order"
+    });
+
+    $("upiButton").href =
+      "upi://pay?" + params.toString();
+
+    const whatsappMessage = [
+      "வணக்கம் SIVANYA FANCY WORLD,",
+      "எனது ஆர்டருக்கான Payment செய்துள்ளேன்.",
+      "தொகை: ₹" + Number(payment.amount).toFixed(2),
+      "Payment Screenshot இணைக்கிறேன்."
+    ].join("\n");
+
+    $("whatsappButton").href =
+      "https://wa.me/" + WHATSAPP_NUMBER +
+      "?text=" + encodeURIComponent(whatsappMessage);
+
+    $("paymentDetails").classList.remove("hidden");
+
+    $("paymentMessage").textContent =
+      "உங்கள் Payment விவரங்கள் தயார்.";
+
+  } catch (error) {
+    $("paymentMessage").textContent = error.message;
+  }
+}
+
+loadPayment();
