@@ -122,13 +122,15 @@
       <div class="tracking">
         <h3>📦 Order Tracking</h3>
 
-        <div id="orderStatusText"></div>
+        <div id="orderStatusText">
+          Tracking ஏற்றப்படுகிறது...
+        </div>
 
         <div id="trackingSteps"></div>
 
         <p>
           Payment Status:
-          <b id="trackingPayment"></b>
+          <b id="trackingPayment">Pending</b>
         </p>
       </div>
 
@@ -167,6 +169,70 @@ const $ = id => document.getElementById(id);
 
 let stopTracking = null;
 
+function renderTracking(payment) {
+
+  const status = payment.orderStatus || "Confirmed";
+  const paymentStatus =
+    payment.status === "Paid" ? "Paid" : "Pending";
+
+  const steps = [
+    {
+      key: "Confirmed",
+      label: "ஆர்டர் உறுதி செய்யப்பட்டது"
+    },
+    {
+      key: "Ready",
+      label: "பொருட்கள் தயார்"
+    },
+    {
+      key: "Delivered",
+      label: "ஆர்டர் வழங்கப்பட்டது"
+    }
+  ];
+
+  const activeIndex = steps.findIndex(
+    step => step.key === status
+  );
+
+  $("orderStatusText").textContent =
+    "தற்போதைய நிலை: " +
+    ({
+      Confirmed: "உறுதி செய்யப்பட்டது",
+      Ready: "பொருட்கள் தயார்",
+      Delivered: "வழங்கப்பட்டது"
+    }[status] || status);
+
+  $("trackingSteps").innerHTML =
+    steps.map((step, index) => {
+
+      const completed = activeIndex >= index;
+      const current = activeIndex === index;
+
+      return `
+        <div class="tracking-item
+          ${completed ? "active" : ""}
+          ${current ? "current" : ""}">
+          ${completed ? "✓ " : "○ "}
+          ${step.label}
+        </div>
+      `;
+
+    }).join("");
+
+  $("trackingPayment").textContent =
+    paymentStatus === "Paid"
+      ? "PAID ✓"
+      : "Payment Pending";
+
+  if (paymentStatus === "Paid") {
+    $("upiButton").style.display = "none";
+    $("qrImage").style.display = "none";
+  } else {
+    $("upiButton").style.display = "block";
+    $("qrImage").style.display = "block";
+  }
+}
+
 async function loadPayment() {
 
   try {
@@ -196,7 +262,10 @@ async function loadPayment() {
     if (
       payment.token !== token ||
       !Number.isFinite(Number(payment.amount)) ||
-      Number(payment.amount) <= 0
+      Number(payment.amount) <= 0 ||
+      !payment.upiId ||
+      !payment.paymentName ||
+      !payment.qrUrl
     ) {
       throw new Error("Payment விவரங்கள் சரியாக இல்லை.");
     }
@@ -243,95 +312,43 @@ async function loadPayment() {
     $("paymentMessage").textContent =
       "உங்கள் ஆர்டர் விவரங்கள் தயார்.";
 
-    // Private order tracking using the session token
-    if (stopTracking) stopTracking();
+    // LIVE TRACKING - paymentSessions ONLY
+    if (stopTracking) {
+      stopTracking();
+    }
 
-    stopTracking = onSnapshot(sessionRef, async sessionUpdate => {
+    stopTracking = onSnapshot(
+      sessionRef,
 
-      if (!sessionUpdate.exists()) return;
+      sessionUpdate => {
 
-      const latestSession = sessionUpdate.data();
-
-      const orderId = latestSession.orderId;
-
-      if (!orderId) {
-        $("orderStatusText").textContent =
-          "Order Tracking விவரங்கள் கிடைக்கவில்லை.";
-        return;
-      }
-
-      try {
-
-        const orderSnap = await getDoc(
-          doc(db, "orders", orderId)
-        );
-
-        if (!orderSnap.exists()) {
-          throw new Error("Order கிடைக்கவில்லை.");
+        if (!sessionUpdate.exists()) {
+          $("orderStatusText").textContent =
+            "Tracking விவரங்கள் கிடைக்கவில்லை.";
+          return;
         }
 
-        const order = orderSnap.data();
+        const latestPayment = sessionUpdate.data();
 
-        const status = order.status || "New";
+        renderTracking(latestPayment);
 
-        const steps = [
-          { key: "Confirmed", label: "ஆர்டர் உறுதி செய்யப்பட்டது" },
-          { key: "Ready", label: "பொருட்கள் தயார்" },
-          { key: "Delivered", label: "ஆர்டர் வழங்கப்பட்டது" }
-        ];
+      },
 
-        const activeIndex = steps.findIndex(
-          step => step.key === status
-        );
+      error => {
 
         $("orderStatusText").textContent =
-          "தற்போதைய நிலை: " +
-          ({
-            New: "ஆர்டர் பெறப்பட்டது",
-            Confirmed: "உறுதி செய்யப்பட்டது",
-            Ready: "பொருட்கள் தயார்",
-            Delivered: "வழங்கப்பட்டது"
-          }[status] || status);
+          "Tracking Error: " + error.message;
 
-        $("trackingSteps").innerHTML =
-          steps.map((step, index) => {
-            const completed = activeIndex >= index;
-            const current = activeIndex === index;
-
-            return `
-              <div class="tracking-item
-                ${completed ? "active" : ""}
-                ${current ? "current" : ""}">
-                ${completed ? "✓ " : "○ "}
-                ${step.label}
-              </div>
-            `;
-          }).join("");
-
-        $("trackingPayment").textContent =
-          order.paymentStatus === "Paid"
-            ? "PAID ✓"
-            : "Payment Pending";
-
-        if (order.paymentStatus === "Paid") {
-          $("upiButton").style.display = "none";
-          $("qrImage").style.display = "none";
-        }
-
-      } catch (error) {
-        $("orderStatusText").textContent = error.message;
       }
-
-    }, error => {
-      $("orderStatusText").textContent =
-        "Tracking Error: " + error.message;
-    });
+    );
 
   } catch (error) {
+
     $("paymentMessage").textContent =
       error.message;
 
     $("paymentMessage").classList.add("payment-error");
+
   }
 }
 
