@@ -532,15 +532,15 @@ async function confirmOrder(orderId) {
     });
 
     transaction.set(sessionRef, {
-      token,
-      orderId: orderId,
-      amount: Number(order.total),
-      upiId: PAYMENT_UPI_ID,
-      paymentName: PAYMENT_NAME,
-      qrUrl: PAYMENT_QR_URL,
-      status: "Pending",
-      createdAt: serverTimestamp()
-    });
+  token,
+  amount: Number(order.total),
+  upiId: PAYMENT_UPI_ID,
+  paymentName: PAYMENT_NAME,
+  qrUrl: PAYMENT_QR_URL,
+  status: "Pending",
+  orderStatus: "Confirmed",
+  createdAt: serverTimestamp()
+});
 
     transaction.update(orderRef, {
       status: "Confirmed",
@@ -574,6 +574,19 @@ async function updateOrderStatus(orderId, nextStatus, waWindow) {
     }
 
     const order = orderSnap.data();
+    // CUSTOMER LIVE TRACKING UPDATE
+if (
+  nextStatus !== "Confirmed" &&
+  order.paymentSessionId
+) {
+  await updateDoc(
+    doc(db, "paymentSessions", order.paymentSessionId),
+    {
+      orderStatus: nextStatus,
+      updatedAt: serverTimestamp()
+    }
+  );
+}
 
     const statusTamil = {
       Confirmed: "உங்கள் ஆர்டர் உறுதி செய்யப்பட்டுள்ளது.",
@@ -654,10 +667,11 @@ async function markPaymentPaid(orderId, waWindow) {
     }
 
     await updateDoc(orderRef, {
-      paymentStatus: "Paid",
-      paidAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+  status: "Paid",
+  paymentStatus: "Paid",
+  paidAt: serverTimestamp(),
+  updatedAt: serverTimestamp()
+    }
 
     if (order.paymentSessionId) {
       await updateDoc(
