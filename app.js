@@ -1,16 +1,29 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
 import {
-  getAuth, onAuthStateChanged,
-  signInWithEmailAndPassword, signOut
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 import {
-  getFirestore, collection, addDoc, getDocs,
-  doc, updateDoc, query, orderBy,
-  onSnapshot, serverTimestamp, runTransaction
+  getFirestore,
+  collection,
+  addDoc,
+  getDocs,
+  getDoc,
+  doc,
+  updateDoc,
+  query,
+  orderBy,
+  onSnapshot,
+  serverTimestamp,
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+// FIREBASE CONFIGURATION
 const firebaseConfig = {
   apiKey: "AIzaSyA4mDGe4IFM1HG26bEAIWHWgxN4th1uhvo",
   authDomain: "sivanya-fancy-world.firebaseapp.com",
@@ -22,7 +35,11 @@ const firebaseConfig = {
 
 const OWNER_EMAIL = "sivanyafancyworld@gmail.com";
 const WHATSAPP_NUMBER = "916381630682";
+
 const PAYMENT_UPI_ID = "6381630682@ibl";
+const PAYMENT_NAME = "LATHA N";
+
+// phonepe-qr.jpg must be in the same folder as index.html
 const PAYMENT_QR_URL = new URL(
   "phonepe-qr.jpg",
   document.baseURI
@@ -38,15 +55,37 @@ let productsCache = [];
 let cart = new Map();
 let stopOrders = null;
 
+// COMMON HELPERS
 function safeText(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;",
-    '"': "&quot;", "'": "&#39;"
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
   }[c]));
 }
 
 function money(value) {
   return Number(value || 0).toFixed(2);
+}
+
+function productName(p) {
+  return p.name || p.Name || "Product";
+}
+
+function productPrice(p) {
+  return Number(p.price ?? p.Price ?? 0);
+}
+
+function makeWhatsAppUrl(phone, message) {
+  const cleanPhone = String(phone || "").replace(/\D/g, "");
+
+  if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+    throw new Error("சரியான மொபைல் எண் இல்லை.");
+  }
+
+  return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
 // SHOP / OWNER TABS
@@ -56,6 +95,7 @@ $("ownerTab").onclick = () => showTab("owner");
 function showTab(tab) {
   $("shopView").classList.toggle("hidden", tab !== "shop");
   $("ownerView").classList.toggle("hidden", tab !== "owner");
+
   $("shopTab").classList.toggle("active", tab === "shop");
   $("ownerTab").classList.toggle("active", tab === "owner");
 }
@@ -69,9 +109,11 @@ function setupCustomerFields() {
   const checkout = $("checkoutBtn");
 
   const fields = document.createElement("div");
+
   fields.innerHTML = `
     <input id="customerName" class="search"
       placeholder="உங்கள் பெயர்" maxlength="60">
+
     <input id="customerPhone" class="search"
       type="tel" inputmode="numeric" maxlength="10"
       placeholder="10 இலக்க மொபைல் எண்">
@@ -102,15 +144,16 @@ function renderProducts() {
   const term = ($("search").value || "").toLowerCase();
 
   const list = productsCache.filter(p =>
-    `${p.name || p.Name || ""} ${p.category || ""}`
-      .toLowerCase().includes(term)
+    `${productName(p)} ${p.category || ""}`
+      .toLowerCase()
+      .includes(term)
   );
 
   $("products").innerHTML = list.length
     ? list.map(p => {
-        const name = p.name || p.Name || "Product";
-        const price = Number(p.price ?? p.Price ?? 0);
-        const stock = Number(p.stock ?? 0);
+        const name = productName(p);
+        const price = productPrice(p);
+        const stock = Number(p.stock || 0);
         const image = p.imageUrl || "";
 
         return `
@@ -124,9 +167,16 @@ function renderProducts() {
             }
 
             <h3>${safeText(name)}</h3>
-            <div class="muted">${safeText(p.category || "Fancy Items")}</div>
+
+            <div class="muted">
+              ${safeText(p.category || "Fancy Items")}
+            </div>
+
             <p class="price">₹${money(price)}</p>
-            <p class="muted">இருப்பு: ${stock}</p>
+
+            <p class="muted">
+              ${stock > 0 ? `இருப்பு: ${stock}` : "இருப்பில் இல்லை"}
+            </p>
 
             <button class="primary"
               data-add="${safeText(p.id)}"
@@ -143,9 +193,10 @@ function renderProducts() {
   });
 }
 
-// ADD PRODUCT TO CART
+// ADD TO CART
 function addToCart(id) {
   const product = productsCache.find(p => p.id === id);
+
   if (!product) return;
 
   const stock = Number(product.stock || 0);
@@ -168,6 +219,7 @@ function addToCart(id) {
 // CHANGE QUANTITY
 function changeQuantity(id, change) {
   const item = cart.get(id);
+
   if (!item) return;
 
   const stock = Number(item.product.stock || 0);
@@ -190,12 +242,13 @@ function renderCart() {
   const items = [...cart.entries()];
 
   const count = items.reduce(
-    (sum, [, item]) => sum + item.quantity, 0
+    (sum, [, item]) => sum + item.quantity,
+    0
   );
 
   const total = items.reduce(
     (sum, [, item]) =>
-      sum + Number(item.product.price ?? item.product.Price ?? 0) * item.quantity,
+      sum + productPrice(item.product) * item.quantity,
     0
   );
 
@@ -205,16 +258,21 @@ function renderCart() {
   $("cartItems").innerHTML = items.length
     ? items.map(([id, item]) => {
         const p = item.product;
-        const price = Number(p.price ?? p.Price ?? 0);
+        const price = productPrice(p);
 
         return `
           <div class="cart-item">
-            <b>${safeText(p.name || p.Name || "Product")}</b>
+            <b>${safeText(productName(p))}</b>
+
             <p>ஒரு பொருள்: ₹${money(price)}</p>
 
-            <button type="button" data-minus="${safeText(id)}">−</button>
+            <button type="button"
+              data-minus="${safeText(id)}">−</button>
+
             <b>${item.quantity}</b>
-            <button type="button" data-plus="${safeText(id)}">+</button>
+
+            <button type="button"
+              data-plus="${safeText(id)}">+</button>
 
             <p>மொத்தம்: ₹${money(price * item.quantity)}</p>
           </div>
@@ -223,17 +281,19 @@ function renderCart() {
     : "<p>இன்னும் பொருட்கள் தேர்வு செய்யப்படவில்லை.</p>";
 
   document.querySelectorAll("[data-minus]").forEach(button => {
-    button.onclick = () => changeQuantity(button.dataset.minus, -1);
+    button.onclick = () =>
+      changeQuantity(button.dataset.minus, -1);
   });
 
   document.querySelectorAll("[data-plus]").forEach(button => {
-    button.onclick = () => changeQuantity(button.dataset.plus, 1);
+    button.onclick = () =>
+      changeQuantity(button.dataset.plus, 1);
   });
 
   $("checkoutBtn").disabled = items.length === 0;
 }
 
-// CHECKOUT
+// CUSTOMER CHECKOUT
 setupCustomerFields();
 
 $("checkoutBtn").addEventListener("click", async () => {
@@ -257,11 +317,11 @@ $("checkoutBtn").addEventListener("click", async () => {
 
   const items = [...cart.values()].map(item => {
     const p = item.product;
-    const price = Number(p.price ?? p.Price ?? 0);
+    const price = productPrice(p);
 
     return {
       productId: p.id,
-      productName: p.name || p.Name || "Product",
+      productName: productName(p),
       price,
       quantity: item.quantity,
       subtotal: price * item.quantity
@@ -269,7 +329,8 @@ $("checkoutBtn").addEventListener("click", async () => {
   });
 
   const total = items.reduce(
-    (sum, item) => sum + item.subtotal, 0
+    (sum, item) => sum + item.subtotal,
+    0
   );
 
   const message = [
@@ -285,9 +346,9 @@ $("checkoutBtn").addEventListener("click", async () => {
   items.forEach((item, index) => {
     message.push(
       `${index + 1}. ${item.productName}`,
-      `   விலை: ₹${money(item.price)}`,
-      `   அளவு: ${item.quantity}`,
-      `   தொகை: ₹${money(item.subtotal)}`,
+      `விலை: ₹${money(item.price)}`,
+      `அளவு: ${item.quantity}`,
+      `தொகை: ₹${money(item.subtotal)}`,
       ""
     );
   });
@@ -303,6 +364,7 @@ $("checkoutBtn").addEventListener("click", async () => {
     `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message.join("\n"))}`;
 
   const button = $("checkoutBtn");
+
   button.disabled = true;
   button.textContent = "ஆர்டர் சேமிக்கப்படுகிறது...";
 
@@ -313,6 +375,7 @@ $("checkoutBtn").addEventListener("click", async () => {
       items,
       total,
       status: "New",
+      paymentStatus: "Pending",
       createdAt: serverTimestamp()
     });
 
@@ -350,6 +413,7 @@ $("loginForm").addEventListener("submit", async e => {
     }
 
     $("authMessage").textContent = "Owner Login வெற்றி!";
+
   } catch (error) {
     $("authMessage").textContent =
       "Login தோல்வி: " + error.message;
@@ -372,7 +436,9 @@ onAuthStateChanged(auth, user => {
     stopOrders = null;
   }
 
-  if (isOwner) watchOrders();
+  if (isOwner) {
+    watchOrders();
+  }
 });
 
 // ADD PRODUCT
@@ -390,24 +456,26 @@ $("productForm").addEventListener("submit", async e => {
     });
 
     $("productForm").reset();
+
     $("authMessage").textContent = "பொருள் சேமிக்கப்பட்டது.";
 
     await loadProducts();
+
   } catch (error) {
     $("authMessage").textContent =
       "சேமிக்க முடியவில்லை: " + error.message;
   }
 });
 
-// OWNER ORDERS
-
-
+// CONFIRM ORDER AND REDUCE STOCK
 async function confirmOrder(orderId) {
   await runTransaction(db, async transaction => {
     const orderRef = doc(db, "orders", orderId);
     const orderSnap = await transaction.get(orderRef);
 
-    if (!orderSnap.exists()) throw new Error("Order கிடைக்கவில்லை.");
+    if (!orderSnap.exists()) {
+      throw new Error("Order கிடைக்கவில்லை.");
+    }
 
     const order = orderSnap.data();
 
@@ -419,7 +487,9 @@ async function confirmOrder(orderId) {
       doc(db, "Products", item.productId)
     );
 
+    // Read all product documents before writing
     const snapshots = [];
+
     for (const ref of refs) {
       snapshots.push(await transaction.get(ref));
     }
@@ -431,7 +501,9 @@ async function confirmOrder(orderId) {
       const snap = snapshots[i];
       const qty = Number(item.quantity);
 
-      if (!snap.exists()) throw new Error("பொருள் கிடைக்கவில்லை.");
+      if (!snap.exists()) {
+        throw new Error("பொருள் கிடைக்கவில்லை: " + item.productName);
+      }
 
       const stock = Number(snap.data().stock || 0);
 
@@ -439,7 +511,10 @@ async function confirmOrder(orderId) {
         throw new Error(item.productName + " இருப்பு போதவில்லை.");
       }
 
-      updates.push({ ref: refs[i], stock: stock - qty });
+      updates.push({
+        ref: refs[i],
+        stock: stock - qty
+      });
     }
 
     updates.forEach(item => {
@@ -451,6 +526,7 @@ async function confirmOrder(orderId) {
 
     transaction.update(orderRef, {
       status: "Confirmed",
+      paymentStatus: "Pending",
       confirmedAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -459,7 +535,20 @@ async function confirmOrder(orderId) {
   await loadProducts();
 }
 
-// STATUS UPDATE + WHATSAPP MESSAGE
+// GENERATE UPI PAYMENT LINK
+function createPaymentLink(order) {
+  const params = new URLSearchParams({
+    pa: PAYMENT_UPI_ID,
+    pn: PAYMENT_NAME,
+    am: Number(order.total).toFixed(2),
+    cu: "INR",
+    tn: "SIVANYA FANCY WORLD Order"
+  });
+
+  return `upi://pay?${params.toString()}`;
+}
+
+// UPDATE ORDER STATUS AND SEND WHATSAPP
 async function updateOrderStatus(orderId, nextStatus, waWindow) {
   try {
     if (nextStatus === "Confirmed") {
@@ -471,13 +560,14 @@ async function updateOrderStatus(orderId, nextStatus, waWindow) {
       });
     }
 
-    const snap = await getDocs(collection(db, "orders"));
-    const orderDoc = snap.docs.find(d => d.id === orderId);
+    const orderRef = doc(db, "orders", orderId);
+    const orderSnap = await getDoc(orderRef);
 
-    if (!orderDoc) throw new Error("Order கிடைக்கவில்லை.");
+    if (!orderSnap.exists()) {
+      throw new Error("Order கிடைக்கவில்லை.");
+    }
 
-    const order = orderDoc.data();
-    const phone = String(order.phone || "").replace(/\D/g, "");
+    const order = orderSnap.data();
 
     const statusTamil = {
       Confirmed: "உங்கள் ஆர்டர் உறுதி செய்யப்பட்டுள்ளது.",
@@ -493,21 +583,105 @@ async function updateOrderStatus(orderId, nextStatus, waWindow) {
       "",
       `ஆர்டர் தொகை: ₹${money(order.total)}`,
       `ஆர்டர் நிலை: ${nextStatus}`,
-      "",
-      "எங்களைத் தேர்வு செய்ததற்கு நன்றி! ❤️"
-    ].join("\n");
+      ""
+    ];
 
-    if (/^[6-9]\d{9}$/.test(phone) && waWindow) {
-      waWindow.location.href =
-        `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`;
+    // Payment information only when order is confirmed
+    if (nextStatus === "Confirmed") {
+      message.push(
+        "💳 PHONEPE PAYMENT DETAILS",
+        "",
+        `பெயர்: ${PAYMENT_NAME}`,
+        `UPI ID: ${PAYMENT_UPI_ID}`,
+        `செலுத்த வேண்டிய தொகை: ₹${money(order.total)}`,
+        "",
+        "📷 உங்கள் PhonePe QR Code:",
+        PAYMENT_QR_URL,
+        "",
+        "📲 UPI Payment Link:",
+        createPaymentLink(order),
+        "",
+        "பணம் செலுத்திய Screenshot-ஐ எங்களுக்கு அனுப்புங்கள்.",
+        "Payment சரிபார்த்த பிறகு உறுதி செய்யப்படும்.",
+        ""
+      );
+    }
+
+    message.push(
+      "எங்களைத் தேர்வு செய்ததற்கு நன்றி! ❤️"
+    );
+
+    const whatsappUrl = makeWhatsAppUrl(
+      order.phone,
+      message.join("\n")
+    );
+
+    if (waWindow) {
+      waWindow.location.href = whatsappUrl;
     } else {
-      if (waWindow) waWindow.close();
-      alert("Status மாற்றப்பட்டது. WhatsApp திறக்க முடியவில்லை.");
+      window.location.href = whatsappUrl;
     }
 
   } catch (error) {
     if (waWindow) waWindow.close();
+
     alert("Status மாற்ற முடியவில்லை: " + error.message);
+  }
+}
+
+// MARK PAYMENT AS PAID
+async function markPaymentPaid(orderId, waWindow) {
+  try {
+    const orderRef = doc(db, "orders", orderId);
+    const orderSnap = await getDoc(orderRef);
+
+    if (!orderSnap.exists()) {
+      throw new Error("Order கிடைக்கவில்லை.");
+    }
+
+    const order = orderSnap.data();
+
+    if (order.status !== "Confirmed") {
+      throw new Error("Confirmed Order-க்கு மட்டுமே Payment பதிவு செய்யலாம்.");
+    }
+
+    if (order.paymentStatus === "Paid") {
+      throw new Error("இந்த Order ஏற்கனவே Paid என பதிவு செய்யப்பட்டுள்ளது.");
+    }
+
+    await updateDoc(orderRef, {
+      paymentStatus: "Paid",
+      paidAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    const message = [
+      "🎀 SIVANYA FANCY WORLD",
+      "",
+      `வணக்கம் ${order.customerName}!`,
+      "உங்கள் Payment பெறப்பட்டு உறுதி செய்யப்பட்டுள்ளது.",
+      "",
+      `ஆர்டர் தொகை: ₹${money(order.total)}`,
+      "Payment Status: PAID",
+      "",
+      "நன்றி! ❤️"
+    ].join("\n");
+
+    const whatsappUrl = makeWhatsAppUrl(
+      order.phone,
+      message
+    );
+
+    if (waWindow) {
+      waWindow.location.href = whatsappUrl;
+    }
+
+    alert("Payment Paid என பதிவு செய்யப்பட்டது.");
+
+  } catch (error) {
+    if (waWindow) waWindow.close();
+
+    alert("Payment மாற்ற முடியவில்லை: " + error.message);
   }
 }
 
@@ -524,6 +698,7 @@ function watchOrders() {
       : snap.docs.map(d => {
           const o = d.data();
           const status = o.status || "New";
+          const paymentStatus = o.paymentStatus || "Pending";
 
           const list = (o.items || []).map(item =>
             `<p>${safeText(item.productName)} ×
@@ -533,52 +708,115 @@ function watchOrders() {
           let nextButton = "";
 
           if (status === "New") {
-            nextButton = `<button data-status="Confirmed"
-              data-id="${d.id}">Confirm Order</button>`;
+            nextButton = `
+              <button data-status="Confirmed"
+                data-id="${safeText(d.id)}">
+                Confirm Order
+              </button>
+            `;
           } else if (status === "Confirmed") {
-            nextButton = `<button data-status="Ready"
-              data-id="${d.id}">Ready</button>`;
+            nextButton = `
+              <button data-status="Ready"
+                data-id="${safeText(d.id)}">
+                Ready
+              </button>
+            `;
           } else if (status === "Ready") {
-            nextButton = `<button data-status="Delivered"
-              data-id="${d.id}">Delivered</button>`;
+            nextButton = `
+              <button data-status="Delivered"
+                data-id="${safeText(d.id)}">
+                Delivered
+              </button>
+            `;
           }
+
+          const paymentButton =
+            status === "Confirmed" && paymentStatus !== "Paid"
+              ? `
+                <button data-paid="${safeText(d.id)}">
+                  Mark as Paid
+                </button>
+              `
+              : "";
 
           return `
             <div class="order">
               <h3>${safeText(o.customerName)}</h3>
+
               <p>மொபைல்: ${safeText(o.phone)}</p>
+
               ${list}
+
               <h3>மொத்தம்: ₹${money(o.total)}</h3>
-              <p>நிலை: <b>${safeText(status)}</b></p>
+
+              <p>
+                Order நிலை:
+                <b>${safeText(status)}</b>
+              </p>
+
+              <p>
+                Payment நிலை:
+                <b>${safeText(paymentStatus)}</b>
+              </p>
+
+              ${paymentButton}
               ${nextButton}
             </div>
           `;
         }).join("");
 
+    // ORDER STATUS BUTTONS
     document.querySelectorAll("[data-status]").forEach(button => {
       button.onclick = async () => {
         const nextStatus = button.dataset.status;
         const orderId = button.dataset.id;
 
-        if (!confirm(`${nextStatus} என மாற்றி WhatsApp தகவல் அனுப்பவா?`)) {
+        const confirmMessage =
+          nextStatus === "Confirmed"
+            ? "Order Confirm செய்யவா? Stock குறைக்கப்படும். Payment QR விவரம் அனுப்பப்படும்."
+            : `${nextStatus} என மாற்றி WhatsApp தகவல் அனுப்பவா?`;
+
+        if (!confirm(confirmMessage)) {
           return;
         }
 
-        // Open a window immediately to avoid popup blocking.
         const waWindow = window.open("about:blank", "_blank");
 
         button.disabled = true;
 
-        await updateOrderStatus(orderId, nextStatus, waWindow);
+        await updateOrderStatus(
+          orderId,
+          nextStatus,
+          waWindow
+        );
+      };
+    });
+
+    // PAYMENT PAID BUTTONS
+    document.querySelectorAll("[data-paid]").forEach(button => {
+      button.onclick = async () => {
+        const orderId = button.dataset.paid;
+
+        if (!confirm(
+          "PhonePe / Bank-ல் பணம் வந்ததை சரிபார்த்துவிட்டீர்களா? Paid என மாற்றவா?"
+        )) {
+          return;
+        }
+
+        const waWindow = window.open("about:blank", "_blank");
+
+        button.disabled = true;
+
+        await markPaymentPaid(orderId, waWindow);
       };
     });
 
   }, error => {
-    $("orders").textContent = "Orders error: " + error.message;
+    $("orders").textContent =
+      "Orders error: " + error.message;
   });
 }
 
+// START APPLICATION
 loadProducts();
 renderCart();
-
-          
