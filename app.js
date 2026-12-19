@@ -503,23 +503,11 @@ function watchOrders() {
       };
     });
 
-  }, error => {
-    $("orders").textContent = "Orders error: " + error.message;
-  });
-}
-
-            doc(db, "orders", button.dataset.done),
-            { status: "Completed" }
-          );
-        } catch (error) {
-          alert("Update error: " + error.message);
-        }
-      };
-    });
-  }, error => {
+    }, error => {
     $("orders").textContent = "Orders error: " + error.message;
   });
 }
 
 loadProducts();
 renderCart();
+
