@@ -1,4 +1,3 @@
-
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
 import {
@@ -39,7 +38,6 @@ const WHATSAPP_NUMBER = "916381630682";
 const PAYMENT_UPI_ID = "6381630682@ibl";
 const PAYMENT_NAME = "LATHA N";
 
-// phonepe-qr.jpg must be in the same folder as index.html
 const PAYMENT_QR_URL = new URL(
   "phonepe-qr.jpg",
   document.baseURI
@@ -88,6 +86,13 @@ function makeWhatsAppUrl(phone, message) {
   return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
+// PAYMENT PAGE LINK
+function createPaymentPageUrl(token) {
+  const url = new URL("payment.html", document.baseURI);
+  url.searchParams.set("token", token);
+  return url.href;
+}
+
 // SHOP / OWNER TABS
 $("shopTab").onclick = () => showTab("shop");
 $("ownerTab").onclick = () => showTab("owner");
@@ -107,7 +112,6 @@ function setupCustomerFields() {
   if ($("customerName") && $("customerPhone")) return;
 
   const checkout = $("checkoutBtn");
-
   const fields = document.createElement("div");
 
   fields.innerHTML = `
@@ -467,8 +471,12 @@ $("productForm").addEventListener("submit", async e => {
   }
 });
 
-// CONFIRM ORDER AND REDUCE STOCK
+// CONFIRM ORDER AND CREATE PAYMENT SESSION
 async function confirmOrder(orderId) {
+  const token = crypto.randomUUID().replaceAll("-", "");
+
+  const sessionRef = doc(db, "paymentSessions", token);
+
   await runTransaction(db, async transaction => {
     const orderRef = doc(db, "orders", orderId);
     const orderSnap = await transaction.get(orderRef);
@@ -487,7 +495,6 @@ async function confirmOrder(orderId) {
       doc(db, "Products", item.productId)
     );
 
-    // Read all product documents before writing
     const snapshots = [];
 
     for (const ref of refs) {
@@ -524,28 +531,26 @@ async function confirmOrder(orderId) {
       });
     });
 
+    transaction.set(sessionRef, {
+      token,
+      amount: Number(order.total),
+      upiId: PAYMENT_UPI_ID,
+      paymentName: PAYMENT_NAME,
+      qrUrl: PAYMENT_QR_URL,
+      status: "Pending",
+      createdAt: serverTimestamp()
+    });
+
     transaction.update(orderRef, {
       status: "Confirmed",
       paymentStatus: "Pending",
+      paymentSessionId: token,
       confirmedAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
   });
 
   await loadProducts();
-}
-
-// GENERATE UPI PAYMENT LINK
-function createPaymentLink(order) {
-  const params = new URLSearchParams({
-    pa: PAYMENT_UPI_ID,
-    pn: PAYMENT_NAME,
-    am: Number(order.total).toFixed(2),
-    cu: "INR",
-    tn: "SIVANYA FANCY WORLD Order"
-  });
-
-  return `upi://pay?${params.toString()}`;
 }
 
 // UPDATE ORDER STATUS AND SEND WHATSAPP
@@ -586,23 +591,21 @@ async function updateOrderStatus(orderId, nextStatus, waWindow) {
       ""
     ];
 
-    // Payment information only when order is confirmed
     if (nextStatus === "Confirmed") {
+      if (!order.paymentSessionId) {
+        throw new Error("Payment Link உருவாக்கப்படவில்லை.");
+      }
+
+      const paymentUrl = createPaymentPageUrl(
+        order.paymentSessionId
+      );
+
       message.push(
-        "💳 PHONEPE PAYMENT DETAILS",
+        "💳 உங்கள் Payment Page Link:",
+        paymentUrl,
         "",
-        `பெயர்: ${PAYMENT_NAME}`,
-        `UPI ID: ${PAYMENT_UPI_ID}`,
-        `செலுத்த வேண்டிய தொகை: ₹${money(order.total)}`,
-        "",
-        "📷 உங்கள் PhonePe QR Code:",
-        PAYMENT_QR_URL,
-        "",
-        "📲 UPI Payment Link:",
-        createPaymentLink(order),
-        "",
-        "பணம் செலுத்திய Screenshot-ஐ எங்களுக்கு அனுப்புங்கள்.",
-        "Payment சரிபார்த்த பிறகு உறுதி செய்யப்படும்.",
+        "இந்த Link-ஐ திறந்து PhonePe QR மூலம் பணம் செலுத்தவும்.",
+        "பணம் செலுத்திய Screenshot-ஐ WhatsApp-ல் அனுப்பவும்.",
         ""
       );
     }
@@ -654,6 +657,16 @@ async function markPaymentPaid(orderId, waWindow) {
       paidAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
+
+    if (order.paymentSessionId) {
+      await updateDoc(
+        doc(db, "paymentSessions", order.paymentSessionId),
+        {
+          status: "Paid",
+          paidAt: serverTimestamp()
+        }
+      );
+    }
 
     const message = [
       "🎀 SIVANYA FANCY WORLD",
@@ -765,7 +778,6 @@ function watchOrders() {
           `;
         }).join("");
 
-    // ORDER STATUS BUTTONS
     document.querySelectorAll("[data-status]").forEach(button => {
       button.onclick = async () => {
         const nextStatus = button.dataset.status;
@@ -773,7 +785,7 @@ function watchOrders() {
 
         const confirmMessage =
           nextStatus === "Confirmed"
-            ? "Order Confirm செய்யவா? Stock குறைக்கப்படும். Payment QR விவரம் அனுப்பப்படும்."
+            ? "Order Confirm செய்யவா? Stock குறைக்கப்படும். Payment Page Link அனுப்பப்படும்."
             : `${nextStatus} என மாற்றி WhatsApp தகவல் அனுப்பவா?`;
 
         if (!confirm(confirmMessage)) {
@@ -792,7 +804,6 @@ function watchOrders() {
       };
     });
 
-    // PAYMENT PAID BUTTONS
     document.querySelectorAll("[data-paid]").forEach(button => {
       button.onclick = async () => {
         const orderId = button.dataset.paid;
