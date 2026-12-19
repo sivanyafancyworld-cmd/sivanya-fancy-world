@@ -1,0 +1,86 @@
+
+<!doctype html>
+<html lang="ta">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Payment - SIVANYA FANCY WORLD</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .payment-box {
+      max-width: 440px;
+      margin: 30px auto;
+      padding: 24px;
+      background: white;
+      border-radius: 18px;
+      text-align: center;
+      box-shadow: 0 5px 22px #0001;
+    }
+    .payment-qr {
+      width: 100%;
+      max-width: 270px;
+      display: block;
+      margin: 20px auto;
+      border: 1px solid #eee;
+      border-radius: 12px;
+    }
+    .pay-amount {
+      font-size: 30px;
+      font-weight: bold;
+      color: #9b267d;
+    }
+    .pay-button {
+      display: block;
+      padding: 14px;
+      margin-top: 15px;
+      background: #7025a4;
+      color: white;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">🎀 SIVANYA FANCY WORLD</div>
+    <div class="sub">Secure Order Payment</div>
+  </header>
+
+  <main>
+    <div class="payment-box">
+      <h2>உங்கள் ஆர்டர் Payment</h2>
+      <p id="paymentMessage">Payment விவரங்கள் ஏற்றப்படுகின்றன...</p>
+
+      <div id="paymentDetails" class="hidden">
+        <p>செலுத்த வேண்டிய தொகை</p>
+        <div class="pay-amount">
+          ₹<span id="amount">0.00</span>
+        </div>
+
+        <img id="qrImage" class="payment-qr"
+          src="phonepe-qr.jpg" alt="PhonePe Payment QR">
+
+        <h3>PhonePe / UPI</h3>
+        <p id="paymentName"></p>
+        <p id="upiId"></p>
+
+        <a id="upiButton" class="pay-button">
+          PhonePe / UPI மூலம் செலுத்தவும்
+        </a>
+
+        <p style="margin-top:20px">
+          பணம் செலுத்திய பிறகு Screenshot-ஐ
+          எங்கள் WhatsApp எண்ணுக்கு அனுப்பவும்.
+        </p>
+
+        <a id="whatsappButton" class="pay-button">
+          WhatsApp-ல் Payment Screenshot அனுப்பவும்
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="payment.js"></script>
+</body>
+</html>
