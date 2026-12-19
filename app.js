@@ -533,6 +533,7 @@ async function confirmOrder(orderId) {
 
     transaction.set(sessionRef, {
       token,
+      orderId: orderId,
       amount: Number(order.total),
       upiId: PAYMENT_UPI_ID,
       paymentName: PAYMENT_NAME,
