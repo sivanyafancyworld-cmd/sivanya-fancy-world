@@ -22,6 +22,11 @@ const firebaseConfig = {
 
 const OWNER_EMAIL = "sivanyafancyworld@gmail.com";
 const WHATSAPP_NUMBER = "916381630682";
+const PAYMENT_UPI_ID = "6381630682@ibl";
+const PAYMENT_QR_URL = new URL(
+  "phonepe-qr.jpg",
+  document.baseURI
+).href;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
