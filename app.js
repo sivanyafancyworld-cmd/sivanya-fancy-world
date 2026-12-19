@@ -1,9 +1,12 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
 import {
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
+  RecaptchaVerifier,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
@@ -16,6 +19,7 @@ import {
   doc,
   updateDoc,
   query,
+  where,
   orderBy,
   onSnapshot,
   serverTimestamp,
@@ -51,7 +55,14 @@ const $ = id => document.getElementById(id);
 
 let productsCache = [];
 let cart = new Map();
+
 let stopOrders = null;
+let stopCustomerOrders = null;
+
+let confirmationResult = null;
+let recaptchaVerifier = null;
+
+let currentCustomer = null;
 
 // COMMON HELPERS
 function safeText(value) {
@@ -86,45 +97,191 @@ function makeWhatsAppUrl(phone, message) {
   return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
-// PAYMENT PAGE LINK
 function createPaymentPageUrl(token) {
   const url = new URL("payment.html", document.baseURI);
   url.searchParams.set("token", token);
   return url.href;
 }
 
-// SHOP / OWNER TABS
-$("shopTab").onclick = () => showTab("shop");
-$("ownerTab").onclick = () => showTab("owner");
-
-function showTab(tab) {
-  $("shopView").classList.toggle("hidden", tab !== "shop");
-  $("ownerView").classList.toggle("hidden", tab !== "owner");
-
-  $("shopTab").classList.toggle("active", tab === "shop");
-  $("ownerTab").classList.toggle("active", tab === "owner");
+function getCustomerPhone(user) {
+  const number = String(user?.phoneNumber || "");
+  return number.startsWith("+91") ? number.slice(3) : number;
 }
 
-$("search").addEventListener("input", renderProducts);
+// NAVIGATION
+function showCustomerView(view) {
+  $("customerLoginView").classList.add("hidden");
+  $("shopView").classList.add("hidden");
+  $("myOrdersView").classList.add("hidden");
+  $("profileView").classList.add("hidden");
 
-// CUSTOMER DETAILS
-function setupCustomerFields() {
-  if ($("customerName") && $("customerPhone")) return;
+  if (view === "login") {
+    $("customerLoginView").classList.remove("hidden");
+    return;
+  }
 
-  const checkout = $("checkoutBtn");
-  const fields = document.createElement("div");
+  if (view === "shop") {
+    $("shopView").classList.remove("hidden");
+  }
 
-  fields.innerHTML = `
-    <input id="customerName" class="search"
-      placeholder="உங்கள் பெயர்" maxlength="60">
+  if (view === "orders") {
+    $("myOrdersView").classList.remove("hidden");
+    loadCustomerOrders();
+  }
 
-    <input id="customerPhone" class="search"
-      type="tel" inputmode="numeric" maxlength="10"
-      placeholder="10 இலக்க மொபைல் எண்">
-  `;
+  if (view === "profile") {
+    $("profileView").classList.remove("hidden");
+  }
 
-  checkout.parentNode.insertBefore(fields, checkout);
+  $("shopTab").classList.toggle("active", view === "shop");
+  $("myOrdersTab").classList.toggle("active", view === "orders");
+  $("profileTab").classList.toggle("active", view === "profile");
 }
+
+$("shopTab").onclick = () => showCustomerView("shop");
+$("myOrdersTab").onclick = () => showCustomerView("orders");
+$("profileTab").onclick = () => showCustomerView("profile");
+
+$("ownerTab").onclick = () => {
+  $("customerLoginView").classList.add("hidden");
+  $("shopView").classList.add("hidden");
+  $("myOrdersView").classList.add("hidden");
+  $("profileView").classList.add("hidden");
+  $("ownerView").classList.remove("hidden");
+};
+
+function showLoginScreen() {
+  $("ownerView").classList.add("hidden");
+  $("mainNavigation").classList.remove("hidden");
+
+  $("shopTab").classList.add("hidden");
+  $("myOrdersTab").classList.add("hidden");
+  $("profileTab").classList.add("hidden");
+  $("customerLogoutBtn").classList.add("hidden");
+
+  showCustomerView("login");
+}
+
+// CUSTOMER PHONE OTP LOGIN
+function setupRecaptcha() {
+  if (recaptchaVerifier) return recaptchaVerifier;
+
+  recaptchaVerifier = new RecaptchaVerifier(
+    auth,
+    "recaptcha-container",
+    {
+      size: "normal"
+    }
+  );
+
+  return recaptchaVerifier;
+}
+
+$("sendOtpBtn").onclick = async () => {
+  const phone = $("customerPhone").value.trim();
+
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    $("customerAuthMessage").textContent =
+      "சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடுங்கள்.";
+    return;
+  }
+
+  const button = $("sendOtpBtn");
+  button.disabled = true;
+
+  try {
+    const verifier = setupRecaptcha();
+
+    await verifier.render();
+
+    confirmationResult = await signInWithPhoneNumber(
+      auth,
+      "+91" + phone,
+      verifier
+    );
+
+    $("phoneLoginBox").classList.add("hidden");
+    $("otpLoginBox").classList.remove("hidden");
+
+    $("customerAuthMessage").textContent =
+      "OTP அனுப்பப்பட்டுள்ளது. உங்கள் SMS-ஐ சரிபார்க்கவும்.";
+
+  } catch (error) {
+    console.error(error);
+
+    $("customerAuthMessage").textContent =
+      "OTP அனுப்ப முடியவில்லை: " + error.message;
+
+    if (recaptchaVerifier) {
+      try {
+        await recaptchaVerifier.clear();
+      } catch (_) {}
+
+      recaptchaVerifier = null;
+    }
+
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$("verifyOtpBtn").onclick = async () => {
+  const otp = $("customerOtp").value.trim();
+
+  if (!confirmationResult) {
+    $("customerAuthMessage").textContent =
+      "முதலில் OTP பெறுங்கள்.";
+    return;
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    $("customerAuthMessage").textContent =
+      "சரியான 6 இலக்க OTP உள்ளிடுங்கள்.";
+    return;
+  }
+
+  $("verifyOtpBtn").disabled = true;
+
+  try {
+    await confirmationResult.confirm(otp);
+
+    $("customerAuthMessage").textContent =
+      "Login வெற்றி!";
+
+  } catch (error) {
+    $("customerAuthMessage").textContent =
+      "OTP சரிபார்ப்பு தோல்வி: " + error.message;
+
+  } finally {
+    $("verifyOtpBtn").disabled = false;
+  }
+};
+
+$("changePhoneBtn").onclick = async () => {
+  confirmationResult = null;
+
+  if (recaptchaVerifier) {
+    try {
+      await recaptchaVerifier.clear();
+    } catch (_) {}
+
+    recaptchaVerifier = null;
+  }
+
+  $("otpLoginBox").classList.add("hidden");
+  $("phoneLoginBox").classList.remove("hidden");
+  $("customerOtp").value = "";
+  $("customerAuthMessage").textContent = "";
+};
+
+async function customerLogout() {
+  await signOut(auth);
+  cart.clear();
+  renderCart();
+}
+
+$("customerLogoutBtn").onclick = customerLogout;
+$("profileLogoutBtn").onclick = customerLogout;
 
 // LOAD PRODUCTS
 async function loadProducts() {
@@ -137,6 +294,7 @@ async function loadProducts() {
     }));
 
     renderProducts();
+
   } catch (error) {
     $("products").innerHTML =
       `<p>பொருட்களை ஏற்ற முடியவில்லை: ${safeText(error.message)}</p>`;
@@ -197,10 +355,11 @@ function renderProducts() {
   });
 }
 
+$("search").addEventListener("input", renderProducts);
+
 // ADD TO CART
 function addToCart(id) {
   const product = productsCache.find(p => p.id === id);
-
   if (!product) return;
 
   const stock = Number(product.stock || 0);
@@ -223,7 +382,6 @@ function addToCart(id) {
 // CHANGE QUANTITY
 function changeQuantity(id, change) {
   const item = cart.get(id);
-
   if (!item) return;
 
   const stock = Number(item.product.stock || 0);
@@ -267,7 +425,6 @@ function renderCart() {
         return `
           <div class="cart-item">
             <b>${safeText(productName(p))}</b>
-
             <p>ஒரு பொருள்: ₹${money(price)}</p>
 
             <button type="button"
@@ -297,17 +454,37 @@ function renderCart() {
   $("checkoutBtn").disabled = items.length === 0;
 }
 
-// CUSTOMER CHECKOUT
+// CUSTOMER CHECKOUT NAME FIELD
+function setupCustomerFields() {
+  if ($("customerName")) return;
+
+  const checkout = $("checkoutBtn");
+
+  const input = document.createElement("input");
+  input.id = "customerName";
+  input.className = "search";
+  input.placeholder = "உங்கள் பெயர்";
+  input.maxLength = 60;
+
+  checkout.parentNode.insertBefore(input, checkout);
+}
+
 setupCustomerFields();
 
+// CUSTOMER CHECKOUT
 $("checkoutBtn").addEventListener("click", async () => {
+  if (!auth.currentUser || !currentCustomer) {
+    alert("முதலில் Mobile OTP Login செய்யுங்கள்.");
+    return;
+  }
+
   if (cart.size === 0) {
     alert("முதலில் பொருட்களைத் தேர்வு செய்யுங்கள்.");
     return;
   }
 
   const customerName = $("customerName").value.trim();
-  const phone = $("customerPhone").value.trim();
+  const phone = getCustomerPhone(currentCustomer);
 
   if (!customerName) {
     alert("உங்கள் பெயரை உள்ளிடுங்கள்.");
@@ -315,7 +492,7 @@ $("checkoutBtn").addEventListener("click", async () => {
   }
 
   if (!/^[6-9]\d{9}$/.test(phone)) {
-    alert("சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடுங்கள்.");
+    alert("மொபைல் எண் சரிபார்க்கப்படவில்லை.");
     return;
   }
 
@@ -368,12 +545,12 @@ $("checkoutBtn").addEventListener("click", async () => {
     `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message.join("\n"))}`;
 
   const button = $("checkoutBtn");
-
   button.disabled = true;
   button.textContent = "ஆர்டர் சேமிக்கப்படுகிறது...";
 
   try {
     await addDoc(collection(db, "orders"), {
+      customerUid: currentCustomer.uid,
       customerName,
       phone,
       items,
@@ -392,11 +569,97 @@ $("checkoutBtn").addEventListener("click", async () => {
 
   } catch (error) {
     alert("ஆர்டர் சேமிக்க முடியவில்லை: " + error.message);
+
   } finally {
     button.textContent = "WhatsApp மூலம் Order செய்யவும்";
     button.disabled = cart.size === 0;
   }
 });
+
+// CUSTOMER PRIVATE ORDERS
+function loadCustomerOrders() {
+  if (!currentCustomer) return;
+
+  if (stopCustomerOrders) {
+    stopCustomerOrders();
+    stopCustomerOrders = null;
+  }
+
+  const q = query(
+    collection(db, "orders"),
+    where("customerUid", "==", currentCustomer.uid),
+    orderBy("createdAt", "desc")
+  );
+
+  stopCustomerOrders = onSnapshot(q, snap => {
+
+    $("customerOrders").innerHTML = snap.empty
+      ? "<p>உங்களுடைய ஆர்டர்கள் இன்னும் இல்லை.</p>"
+      : snap.docs.map(d => {
+          const order = d.data();
+
+          const status = order.status || "New";
+          const paymentStatus = order.paymentStatus || "Pending";
+
+          const steps = [
+            { key: "Confirmed", label: "ஆர்டர் உறுதி செய்யப்பட்டது" },
+            { key: "Ready", label: "பொருட்கள் தயார்" },
+            { key: "Delivered", label: "ஆர்டர் வழங்கப்பட்டது" }
+          ];
+
+          const activeIndex = steps.findIndex(
+            step => step.key === status
+          );
+
+          const tracking = steps.map((step, index) => {
+            const completed = activeIndex >= index;
+            const current = activeIndex === index;
+
+            return `
+              <div class="tracking-item
+                ${completed ? "active" : ""}
+                ${current ? "current" : ""}">
+                ${completed ? "✓ " : "○ "}
+                ${step.label}
+              </div>
+            `;
+          }).join("");
+
+          const items = (order.items || []).map(item =>
+            `<p>${safeText(item.productName)} ×
+            ${safeText(item.quantity)} — ₹${money(item.subtotal)}</p>`
+          ).join("");
+
+          return `
+            <div class="customer-order">
+
+              <h3>ஆர்டர் விவரங்கள்</h3>
+
+              ${items}
+
+              <h3>மொத்தம்: ₹${money(order.total)}</h3>
+
+              <p>
+                Order நிலை:
+                <b>${safeText(status)}</b>
+              </p>
+
+              ${tracking}
+
+              <p>
+                Payment:
+                <b>${paymentStatus === "Paid" ? "PAID ✓" : "Pending"}</b>
+              </p>
+
+            </div>
+          `;
+        }).join("");
+
+  }, error => {
+    $("customerOrders").textContent =
+      "Orders ஏற்ற முடியவில்லை: " + error.message;
+  });
+}
 
 // OWNER LOGIN
 $("loginForm").addEventListener("submit", async e => {
@@ -428,47 +691,77 @@ $("logoutBtn").onclick = () => signOut(auth);
 
 // AUTH STATE
 onAuthStateChanged(auth, user => {
-  const isOwner =
-    !!user && user.email?.toLowerCase() === OWNER_EMAIL;
 
-  $("adminPanel").classList.toggle("hidden", !isOwner);
-  $("logoutBtn").classList.toggle("hidden", !isOwner);
-  $("loginForm").classList.toggle("hidden", isOwner);
+  currentCustomer = null;
 
   if (stopOrders) {
     stopOrders();
     stopOrders = null;
   }
 
-  if (isOwner) {
+  if (stopCustomerOrders) {
+    stopCustomerOrders();
+    stopCustomerOrders = null;
+  }
+
+  $("adminPanel").classList.add("hidden");
+  $("logoutBtn").classList.add("hidden");
+  $("loginForm").classList.remove("hidden");
+
+  $("ownerView").classList.add("hidden");
+
+  if (!user) {
+    showLoginScreen();
+    return;
+  }
+
+  const email = user.email?.toLowerCase();
+
+  if (email === OWNER_EMAIL) {
+
+    $("mainNavigation").classList.remove("hidden");
+
+    $("customerLoginView").classList.add("hidden");
+    $("shopView").classList.add("hidden");
+    $("myOrdersView").classList.add("hidden");
+    $("profileView").classList.add("hidden");
+
+    $("ownerView").classList.remove("hidden");
+    $("adminPanel").classList.remove("hidden");
+    $("logoutBtn").classList.remove("hidden");
+
+    $("shopTab").classList.add("hidden");
+    $("myOrdersTab").classList.add("hidden");
+    $("profileTab").classList.add("hidden");
+    $("customerLogoutBtn").classList.add("hidden");
+
     watchOrders();
+    return;
   }
-});
 
-// ADD PRODUCT
-$("productForm").addEventListener("submit", async e => {
-  e.preventDefault();
+  if (user.phoneNumber) {
 
-  try {
-    await addDoc(collection(db, "Products"), {
-      name: $("pName").value.trim(),
-      category: $("pCategory").value.trim().toLowerCase(),
-      price: Number($("pPrice").value),
-      stock: Number($("pStock").value),
-      imageUrl: $("pImage").value.trim(),
-      updatedAt: serverTimestamp()
-    });
+    currentCustomer = user;
 
-    $("productForm").reset();
+    $("mainNavigation").classList.remove("hidden");
+    $("shopTab").classList.remove("hidden");
+    $("myOrdersTab").classList.remove("hidden");
+    $("profileTab").classList.remove("hidden");
+    $("customerLogoutBtn").classList.remove("hidden");
 
-    $("authMessage").textContent = "பொருள் சேமிக்கப்பட்டது.";
+    $("ownerView").classList.add("hidden");
 
-    await loadProducts();
+    $("customerWelcome").textContent =
+      "வணக்கம்! " + user.phoneNumber;
 
-  } catch (error) {
-    $("authMessage").textContent =
-      "சேமிக்க முடியவில்லை: " + error.message;
+    $("profilePhone").textContent =
+      user.phoneNumber;
+
+    showCustomerView("shop");
+    return;
   }
+
+  signOut(auth);
 });
 
 // CONFIRM ORDER AND CREATE PAYMENT SESSION
@@ -478,6 +771,7 @@ async function confirmOrder(orderId) {
   const sessionRef = doc(db, "paymentSessions", token);
 
   await runTransaction(db, async transaction => {
+
     const orderRef = doc(db, "orders", orderId);
     const orderSnap = await transaction.get(orderRef);
 
@@ -532,15 +826,15 @@ async function confirmOrder(orderId) {
     });
 
     transaction.set(sessionRef, {
-  token,
-  amount: Number(order.total),
-  upiId: PAYMENT_UPI_ID,
-  paymentName: PAYMENT_NAME,
-  qrUrl: PAYMENT_QR_URL,
-  status: "Pending",
-  orderStatus: "Confirmed",
-  createdAt: serverTimestamp()
-});
+      token,
+      amount: Number(order.total),
+      upiId: PAYMENT_UPI_ID,
+      paymentName: PAYMENT_NAME,
+      qrUrl: PAYMENT_QR_URL,
+      status: "Pending",
+      orderStatus: "Confirmed",
+      createdAt: serverTimestamp()
+    });
 
     transaction.update(orderRef, {
       status: "Confirmed",
@@ -557,13 +851,19 @@ async function confirmOrder(orderId) {
 // UPDATE ORDER STATUS AND SEND WHATSAPP
 async function updateOrderStatus(orderId, nextStatus, waWindow) {
   try {
+
     if (nextStatus === "Confirmed") {
       await confirmOrder(orderId);
+
     } else {
-      await updateDoc(doc(db, "orders", orderId), {
+
+      const orderRef = doc(db, "orders", orderId);
+
+      await updateDoc(orderRef, {
         status: nextStatus,
         updatedAt: serverTimestamp()
       });
+
     }
 
     const orderRef = doc(db, "orders", orderId);
@@ -574,19 +874,19 @@ async function updateOrderStatus(orderId, nextStatus, waWindow) {
     }
 
     const order = orderSnap.data();
-    // CUSTOMER LIVE TRACKING UPDATE
-if (
-  nextStatus !== "Confirmed" &&
-  order.paymentSessionId
-) {
-  await updateDoc(
-    doc(db, "paymentSessions", order.paymentSessionId),
-    {
-      orderStatus: nextStatus,
-      updatedAt: serverTimestamp()
+
+    if (
+      nextStatus !== "Confirmed" &&
+      order.paymentSessionId
+    ) {
+      await updateDoc(
+        doc(db, "paymentSessions", order.paymentSessionId),
+        {
+          orderStatus: nextStatus,
+          updatedAt: serverTimestamp()
+        }
+      );
     }
-  );
-}
 
     const statusTamil = {
       Confirmed: "உங்கள் ஆர்டர் உறுதி செய்யப்பட்டுள்ளது.",
@@ -606,6 +906,7 @@ if (
     ];
 
     if (nextStatus === "Confirmed") {
+
       if (!order.paymentSessionId) {
         throw new Error("Payment Link உருவாக்கப்படவில்லை.");
       }
@@ -624,9 +925,7 @@ if (
       );
     }
 
-    message.push(
-      "எங்களைத் தேர்வு செய்ததற்கு நன்றி! ❤️"
-    );
+    message.push("எங்களைத் தேர்வு செய்ததற்கு நன்றி! ❤️");
 
     const whatsappUrl = makeWhatsAppUrl(
       order.phone,
@@ -649,6 +948,7 @@ if (
 // MARK PAYMENT AS PAID
 async function markPaymentPaid(orderId, waWindow) {
   try {
+
     const orderRef = doc(db, "orders", orderId);
     const orderSnap = await getDoc(orderRef);
 
@@ -667,18 +967,19 @@ async function markPaymentPaid(orderId, waWindow) {
     }
 
     await updateDoc(orderRef, {
-  status: "Paid",
-  paymentStatus: "Paid",
-  paidAt: serverTimestamp(),
-  updatedAt: serverTimestamp()
-    }
+      paymentStatus: "Paid",
+      paidAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
 
     if (order.paymentSessionId) {
       await updateDoc(
         doc(db, "paymentSessions", order.paymentSessionId),
         {
           status: "Paid",
-          paidAt: serverTimestamp()
+          paymentStatus: "Paid",
+          paidAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
         }
       );
     }
@@ -715,15 +1016,18 @@ async function markPaymentPaid(orderId, waWindow) {
 
 // OWNER ORDERS DISPLAY
 function watchOrders() {
+
   const q = query(
     collection(db, "orders"),
     orderBy("createdAt", "desc")
   );
 
   stopOrders = onSnapshot(q, snap => {
+
     $("orders").innerHTML = snap.empty
       ? "<p>இன்னும் ஆர்டர்கள் இல்லை.</p>"
       : snap.docs.map(d => {
+
           const o = d.data();
           const status = o.status || "New";
           const paymentStatus = o.paymentStatus || "Pending";
@@ -769,6 +1073,7 @@ function watchOrders() {
 
           return `
             <div class="order">
+
               <h3>${safeText(o.customerName)}</h3>
 
               <p>மொபைல்: ${safeText(o.phone)}</p>
@@ -789,12 +1094,16 @@ function watchOrders() {
 
               ${paymentButton}
               ${nextButton}
+
             </div>
           `;
+
         }).join("");
 
     document.querySelectorAll("[data-status]").forEach(button => {
+
       button.onclick = async () => {
+
         const nextStatus = button.dataset.status;
         const orderId = button.dataset.id;
 
@@ -803,9 +1112,7 @@ function watchOrders() {
             ? "Order Confirm செய்யவா? Stock குறைக்கப்படும். Payment Page Link அனுப்பப்படும்."
             : `${nextStatus} என மாற்றி WhatsApp தகவல் அனுப்பவா?`;
 
-        if (!confirm(confirmMessage)) {
-          return;
-        }
+        if (!confirm(confirmMessage)) return;
 
         const waWindow = window.open("about:blank", "_blank");
 
@@ -820,14 +1127,14 @@ function watchOrders() {
     });
 
     document.querySelectorAll("[data-paid]").forEach(button => {
+
       button.onclick = async () => {
+
         const orderId = button.dataset.paid;
 
         if (!confirm(
           "PhonePe / Bank-ல் பணம் வந்ததை சரிபார்த்துவிட்டீர்களா? Paid என மாற்றவா?"
-        )) {
-          return;
-        }
+        )) return;
 
         const waWindow = window.open("about:blank", "_blank");
 
@@ -838,11 +1145,14 @@ function watchOrders() {
     });
 
   }, error => {
+
     $("orders").textContent =
       "Orders error: " + error.message;
+
   });
 }
 
 // START APPLICATION
 loadProducts();
 renderCart();
+showLoginScreen();
