@@ -8,7 +8,7 @@ import {
 import {
   getFirestore, collection, addDoc, getDocs,
   doc, updateDoc, query, orderBy,
-  onSnapshot, serverTimestamp
+  onSnapshot, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -395,6 +395,66 @@ $("productForm").addEventListener("submit", async e => {
 });
 
 // OWNER ORDERS
+
+async function confirmOrder(orderId) {
+  await runTransaction(db, async transaction => {
+    const orderRef = doc(db, "orders", orderId);
+    const orderSnap = await transaction.get(orderRef);
+
+    if (!orderSnap.exists()) throw new Error("Order கிடைக்கவில்லை.");
+
+    const order = orderSnap.data();
+
+    if (order.status !== "New") {
+      throw new Error("இந்த Order ஏற்கனவே செயல்படுத்தப்பட்டுள்ளது.");
+    }
+
+    const refs = order.items.map(item =>
+      doc(db, "Products", item.productId)
+    );
+
+    const snapshots = [];
+    for (const ref of refs) {
+      snapshots.push(await transaction.get(ref));
+    }
+
+    const updates = [];
+
+    for (let i = 0; i < order.items.length; i++) {
+      const item = order.items[i];
+      const snap = snapshots[i];
+      const qty = Number(item.quantity);
+
+      if (!snap.exists()) throw new Error("பொருள் கிடைக்கவில்லை.");
+
+      const stock = Number(snap.data().stock || 0);
+
+      if (stock < qty) {
+        throw new Error(item.productName + " இருப்பு போதவில்லை.");
+      }
+
+      updates.push({
+        ref: refs[i],
+        stock: stock - qty
+      });
+    }
+
+    updates.forEach(item => {
+      transaction.update(item.ref, {
+        stock: item.stock,
+        updatedAt: serverTimestamp()
+      });
+    });
+
+    transaction.update(orderRef, {
+      status: "Confirmed",
+      confirmedAt: serverTimestamp()
+    });
+  });
+
+  await loadProducts();
+}
+
 function watchOrders() {
   const q = query(
     collection(db, "orders"),
@@ -406,8 +466,9 @@ function watchOrders() {
       ? "<p>இன்னும் ஆர்டர்கள் இல்லை.</p>"
       : snap.docs.map(d => {
           const o = d.data();
+          const status = o.status || "New";
 
-          const itemList = (o.items || []).map(item =>
+          const list = (o.items || []).map(item =>
             `<p>${safeText(item.productName)} × ${safeText(item.quantity)}
             — ₹${money(item.subtotal)}</p>`
           ).join("");
@@ -416,18 +477,37 @@ function watchOrders() {
             <div class="order">
               <b>${safeText(o.customerName)}</b>
               <p>மொபைல்: ${safeText(o.phone)}</p>
-              ${itemList}
+              ${list}
               <b>மொத்தம்: ₹${money(o.total)}</b>
-              <p>Status: ${safeText(o.status)}</p>
-              <button data-done="${safeText(d.id)}">Completed</button>
+              <p>நிலை: ${safeText(status)}</p>
+              ${status === "New"
+                ? `<button data-confirm="${d.id}">Order Confirm</button>`
+                : ""}
             </div>
           `;
         }).join("");
 
-    document.querySelectorAll("[data-done]").forEach(button => {
+    document.querySelectorAll("[data-confirm]").forEach(button => {
       button.onclick = async () => {
+        if (!confirm("Order Confirm செய்யவா? Stock குறைக்கப்படும்.")) return;
+
+        button.disabled = true;
+
         try {
-          await updateDoc(
+          await confirmOrder(button.dataset.confirm);
+          alert("Order Confirm செய்யப்பட்டது. Stock குறைக்கப்பட்டது.");
+        } catch (error) {
+          alert(error.message);
+          button.disabled = false;
+        }
+      };
+    });
+
+  }, error => {
+    $("orders").textContent = "Orders error: " + error.message;
+  });
+}
+
             doc(db, "orders", button.dataset.done),
             { status: "Completed" }
           );
