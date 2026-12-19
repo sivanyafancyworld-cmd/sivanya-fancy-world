@@ -1,123 +1,432 @@
-
 <!doctype html>
 <html lang="ta">
+
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>SIVANYA FANCY WORLD</title>
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1">
+
+  <meta name="theme-color" content="#76247f">
+
+  <title>SIVANYA FANCY WORLD | Online Shopping</title>
+
+  <meta name="description"
+    content="SIVANYA FANCY WORLD - A World of Beauty & Gifts. Shop cosmetics, jewellery, toys, stationery and gifts.">
+
+  <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="style.css">
+
 </head>
+
 <body>
 
+<!-- BRAND HEADER -->
+
 <header class="top">
-  <div class="brand">🎀 SIVANYA FANCY WORLD</div>
-  <div class="sub">காளிப்பட்டி • Fancy | Cosmetics | Gifts | Stationery</div>
-  <nav>
-    <button id="shopTab" class="active">Shop</button>
-    <button id="ownerTab">Owner Login</button>
+
+  <img
+    src="logo.png"
+    class="brand-logo"
+    alt="SIVANYA FANCY WORLD Logo">
+
+  <div class="brand">
+    SIVANYA FANCY WORLD
+  </div>
+
+  <div class="tagline">
+    A World of Beauty & Gifts
+  </div>
+
+  <div class="sub">
+    காளிப்பட்டி • Fancy | Cosmetics | Gifts | Stationery
+  </div>
+
+  <nav id="mainNavigation" class="hidden">
+
+    <button id="shopTab" class="active">
+      🛍️ Shop
+    </button>
+
+    <button id="myOrdersTab">
+      📦 My Orders
+    </button>
+
+    <button id="profileTab">
+      👤 My Profile
+    </button>
+
+    <button id="customerLogoutBtn" class="secondary">
+      Logout
+    </button>
+
+    <button id="ownerTab">
+      Owner Login
+    </button>
+
   </nav>
+
 </header>
+
 
 <main>
 
-  <!-- CUSTOMER SHOP -->
-  <section id="shopView">
+<!-- CUSTOMER LOGIN -->
 
-    <div class="hero">
-      <h1>அழகான தேர்வுகள்… அன்பான விலைகள்!</h1>
-      <p>உங்களுக்கு பிடித்த பொருட்களைத் தேர்வு செய்து Cart-ல் சேர்த்து ஒரே முறையில் ஆர்டர் செய்யுங்கள்.</p>
-    </div>
+<section id="customerLoginView">
 
-    <input id="search" class="search"
-      placeholder="பொருளைத் தேடுங்கள்...">
+  <div class="panel login-panel">
 
-    <div id="products" class="products">
-      <p>பொருட்கள் ஏற்றப்படுகிறது...</p>
-    </div>
+    <img
+      src="logo.png"
+      class="login-logo"
+      alt="SIVANYA FANCY WORLD">
 
-    <!-- SHOPPING CART -->
-    <div class="panel" id="cartPanel">
-      <h2>🛒 உங்கள் Shopping Cart</h2>
+    <h2 class="login-title">
+      Welcome to SIVANYA FANCY WORLD
+    </h2>
 
-      <div id="cartItems">
-        <p>இன்னும் பொருட்கள் தேர்வு செய்யப்படவில்லை.</p>
-      </div>
+    <p class="muted">
+      உங்கள் மொபைல் எண்ணை சரிபார்த்து
+      Shopping தொடங்குங்கள்.
+    </p>
 
-      <div class="cart-total">
-        <div>மொத்த பொருட்கள்: <b id="cartCount">0</b></div>
-        <h2>மொத்த விலை: ₹<span id="cartTotal">0.00</span></h2>
-      </div>
+    <div id="phoneLoginBox">
 
-      <button id="checkoutBtn" class="primary" disabled>
-        WhatsApp மூலம் Order செய்யவும்
+      <label for="customerPhone">
+        மொபைல் எண்
+      </label>
+
+      <input
+        id="customerPhone"
+        type="tel"
+        inputmode="numeric"
+        maxlength="10"
+        placeholder="10 இலக்க மொபைல் எண்">
+
+      <div id="recaptcha-container"></div>
+
+      <button
+        id="sendOtpBtn"
+        class="primary"
+        type="button">
+
+        OTP அனுப்பவும்
+
       </button>
+
     </div>
 
-  </section>
+    <div id="otpLoginBox" class="hidden">
 
-  <!-- OWNER SECTION -->
-  <section id="ownerView" class="hidden">
-
-    <div class="panel">
-      <h2>Owner Login</h2>
-      <p class="muted">
-        கடை நிர்வாகி மின்னஞ்சல் மற்றும் கடவுச்சொல்லைப் பயன்படுத்தி உள்நுழையவும்.
+      <p>
+        உங்கள் மொபைலுக்கு அனுப்பப்பட்ட
+        OTP எண்ணை உள்ளிடுங்கள்.
       </p>
 
-      <form id="loginForm">
-        <input id="email" type="email"
-          placeholder="Owner email" required>
+      <input
+        id="customerOtp"
+        class="otp-input"
+        type="text"
+        inputmode="numeric"
+        maxlength="6"
+        placeholder="6 இலக்க OTP">
 
-        <input id="password" type="password"
-          placeholder="Password" required>
+      <button
+        id="verifyOtpBtn"
+        class="primary"
+        type="button">
 
-        <button class="primary">Login</button>
+        OTP சரிபார்க்கவும்
+
+      </button>
+
+      <button
+        id="changePhoneBtn"
+        class="secondary"
+        type="button">
+
+        மொபைல் எண்ணை மாற்றவும்
+
+      </button>
+
+    </div>
+
+    <p id="customerAuthMessage" class="message"></p>
+
+    <p class="muted">
+      உங்கள் தனிப்பட்ட ஆர்டர்கள் பாதுகாப்பாக
+      வைத்திருக்கப்படும்.
+    </p>
+
+  </div>
+
+</section>
+
+
+<!-- CUSTOMER SHOP -->
+
+<section id="shopView" class="hidden">
+
+  <div class="hero">
+
+    <h1>
+      அழகான தேர்வுகள்… அன்பான விலைகள்!
+    </h1>
+
+    <p>
+      உங்களுக்கு பிடித்த பொருட்களைத் தேர்வு செய்து
+      Cart-ல் சேர்த்து ஒரே முறையில் ஆர்டர் செய்யுங்கள்.
+    </p>
+
+  </div>
+
+  <div class="panel">
+    <h3 id="customerWelcome">
+      Welcome!
+    </h3>
+  </div>
+
+  <input
+    id="search"
+    class="search"
+    placeholder="பொருளைத் தேடுங்கள்...">
+
+  <div id="products" class="products">
+
+    <p>பொருட்கள் ஏற்றப்படுகிறது...</p>
+
+  </div>
+
+
+  <!-- SHOPPING CART -->
+
+  <div class="panel" id="cartPanel">
+
+    <h2>🛒 உங்கள் Shopping Cart</h2>
+
+    <div id="cartItems">
+
+      <p>
+        இன்னும் பொருட்கள் தேர்வு செய்யப்படவில்லை.
+      </p>
+
+    </div>
+
+    <div class="cart-total">
+
+      <div>
+        மொத்த பொருட்கள்:
+        <b id="cartCount">0</b>
+      </div>
+
+      <h2>
+        மொத்த விலை:
+        ₹<span id="cartTotal">0.00</span>
+      </h2>
+
+    </div>
+
+    <button
+      id="checkoutBtn"
+      class="primary"
+      disabled>
+
+      WhatsApp மூலம் Order செய்யவும்
+
+    </button>
+
+  </div>
+
+</section>
+
+
+<!-- CUSTOMER MY ORDERS -->
+
+<section id="myOrdersView" class="hidden">
+
+  <div class="panel">
+
+    <h2>📦 My Orders</h2>
+
+    <p class="muted">
+      உங்கள் ஆர்டர்கள் மற்றும் தற்போதைய நிலையை இங்கே பார்க்கலாம்.
+    </p>
+
+    <div id="customerOrders">
+
+      <p>உங்கள் ஆர்டர்கள் ஏற்றப்படுகின்றன...</p>
+
+    </div>
+
+  </div>
+
+</section>
+
+
+<!-- CUSTOMER PROFILE -->
+
+<section id="profileView" class="hidden">
+
+  <div class="panel">
+
+    <h2>👤 My Profile</h2>
+
+    <p>
+      மொபைல் எண்:
+      <b id="profilePhone"></b>
+    </p>
+
+    <p class="muted">
+      உங்கள் கணக்கு மொபைல் OTP மூலம் சரிபார்க்கப்பட்டுள்ளது.
+    </p>
+
+    <button
+      id="profileLogoutBtn"
+      class="secondary">
+
+      Logout
+
+    </button>
+
+  </div>
+
+</section>
+
+
+<!-- OWNER SECTION -->
+
+<section id="ownerView" class="hidden">
+
+  <div class="panel">
+
+    <h2>🔐 Owner Login</h2>
+
+    <p class="muted">
+      கடை நிர்வாகி மின்னஞ்சல் மற்றும்
+      கடவுச்சொல்லைப் பயன்படுத்தி உள்நுழையவும்.
+    </p>
+
+    <form id="loginForm">
+
+      <input
+        id="email"
+        type="email"
+        placeholder="Owner email"
+        required>
+
+      <input
+        id="password"
+        type="password"
+        placeholder="Password"
+        required>
+
+      <button class="primary">
+        Owner Login
+      </button>
+
+    </form>
+
+    <button
+      id="logoutBtn"
+      class="secondary hidden">
+
+      Owner Logout
+
+    </button>
+
+    <p id="authMessage" class="message"></p>
+
+  </div>
+
+
+  <!-- OWNER DASHBOARD -->
+
+  <div id="adminPanel" class="hidden">
+
+    <div class="panel">
+
+      <h2>🛍️ புதிய பொருள் / விலை / இருப்பு</h2>
+
+      <form id="productForm">
+
+        <input
+          id="pName"
+          placeholder="பொருளின் பெயர்"
+          required>
+
+        <input
+          id="pCategory"
+          placeholder="Category"
+          required>
+
+        <input
+          id="pPrice"
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="விலை ₹"
+          required>
+
+        <input
+          id="pStock"
+          type="number"
+          min="0"
+          step="1"
+          placeholder="Stock"
+          required>
+
+        <input
+          id="pImage"
+          type="url"
+          placeholder="Image URL (விருப்பம்)">
+
+        <button class="primary">
+          பொருளைச் சேமிக்கவும்
+        </button>
+
       </form>
 
-      <button id="logoutBtn" class="secondary hidden">Logout</button>
-      <p id="authMessage" class="message"></p>
     </div>
 
-    <div id="adminPanel" class="hidden">
 
-      <div class="panel">
-        <h2>புதிய பொருள் / விலை / இருப்பு</h2>
+    <div class="panel">
 
-        <form id="productForm">
-          <input id="pName" placeholder="பொருளின் பெயர்" required>
+      <h2>📦 Customer Orders</h2>
 
-          <input id="pCategory"
-            placeholder="Category (cosmetics / jewellery / toys...)"
-            required>
+      <div id="orders">
 
-          <input id="pPrice" type="number"
-            min="0" step="0.01" placeholder="விலை ₹" required>
+        <p>ஆர்டர்கள் ஏற்றப்படுகிறது...</p>
 
-          <input id="pStock" type="number"
-            min="0" step="1" placeholder="Stock" required>
-
-          <input id="pImage" type="url"
-            placeholder="Image URL (விருப்பம்)">
-
-          <button class="primary">பொருளைச் சேமிக்கவும்</button>
-        </form>
-      </div>
-
-      <div class="panel">
-        <h2>Orders</h2>
-        <div id="orders">
-          <p>ஆர்டர்கள் ஏற்றப்படுகிறது...</p>
-        </div>
       </div>
 
     </div>
-  </section>
+
+  </div>
+
+</section>
 
 </main>
 
-<footer>© SIVANYA FANCY WORLD</footer>
 
-<script type="module" src="app.js?v=3"></script>
+<footer>
+
+  <img
+    src="logo.png"
+    alt=""
+    width="55">
+
+  <p>
+    © SIVANYA FANCY WORLD
+  </p>
+
+  <p>
+    A World of Beauty & Gifts
+  </p>
+
+</footer>
+
+
+<script type="module" src="app.js?v=4"></script>
 
 </body>
 </html>
