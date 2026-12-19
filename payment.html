@@ -1,33 +1,38 @@
+
 <!doctype html>
 <html lang="ta">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Payment - SIVANYA FANCY WORLD</title>
+  <title>Order Tracking - SIVANYA FANCY WORLD</title>
   <link rel="stylesheet" href="style.css">
+
   <style>
     .payment-box {
       max-width: 440px;
-      margin: 30px auto;
-      padding: 24px;
+      margin: 25px auto;
+      padding: 22px;
       background: white;
       border-radius: 18px;
       text-align: center;
       box-shadow: 0 5px 22px #0001;
     }
+
     .payment-qr {
       width: 100%;
-      max-width: 270px;
+      max-width: 260px;
       display: block;
-      margin: 20px auto;
+      margin: 18px auto;
       border: 1px solid #eee;
       border-radius: 12px;
     }
+
     .pay-amount {
       font-size: 30px;
       font-weight: bold;
       color: #9b267d;
     }
+
     .pay-button {
       display: block;
       padding: 14px;
@@ -38,67 +43,111 @@
       text-decoration: none;
       font-weight: bold;
     }
+
+    .tracking {
+      margin-top: 25px;
+      padding: 16px;
+      background: #fff4fa;
+      border-radius: 14px;
+      text-align: left;
+    }
+
+    .tracking-item {
+      padding: 12px;
+      margin: 8px 0;
+      border-radius: 9px;
+      background: #f2f2f2;
+      color: #777;
+    }
+
+    .tracking-item.active {
+      background: #e7f8ed;
+      color: #18753c;
+      font-weight: bold;
+    }
+
+    .tracking-item.current {
+      border: 2px solid #9b267d;
+      background: #fceafa;
+      color: #7025a4;
+      font-weight: bold;
+    }
+
     .payment-error {
       color: #b00020;
       overflow-wrap: anywhere;
     }
   </style>
 </head>
+
 <body>
 
 <header class="top">
   <div class="brand">🎀 SIVANYA FANCY WORLD</div>
-  <div class="sub">Secure Order Payment</div>
+  <div class="sub">Payment & Order Tracking</div>
 </header>
 
 <main>
   <div class="payment-box">
-    <h2>உங்கள் ஆர்டர் Payment</h2>
+
+    <h2>உங்கள் ஆர்டர் விவரங்கள்</h2>
 
     <p id="paymentMessage">
-      Payment விவரங்கள் ஏற்றப்படுகின்றன...
+      விவரங்கள் ஏற்றப்படுகின்றன...
     </p>
 
     <div id="paymentDetails" class="hidden">
-      <p>செலுத்த வேண்டிய தொகை</p>
+
+      <h3>செலுத்த வேண்டிய தொகை</h3>
 
       <div class="pay-amount">
         ₹<span id="amount">0.00</span>
       </div>
 
       <img id="qrImage" class="payment-qr"
-        alt="PhonePe Payment QR">
+        alt="PhonePe QR Code">
 
       <h3>PhonePe / UPI</h3>
       <p id="paymentName"></p>
       <p id="upiId"></p>
 
       <a id="upiButton" class="pay-button">
-        PhonePe / UPI மூலம் செலுத்தவும்
+        PhonePe மூலம் பணம் செலுத்தவும்
       </a>
-
-      <p style="margin-top:20px">
-        பணம் செலுத்திய பிறகு Screenshot-ஐ
-        எங்கள் WhatsApp எண்ணுக்கு அனுப்பவும்.
-      </p>
 
       <a id="whatsappButton" class="pay-button">
-        WhatsApp-ல் Payment Screenshot அனுப்பவும்
+        Payment Screenshot WhatsApp-ல் அனுப்பவும்
       </a>
+
+      <div class="tracking">
+        <h3>📦 Order Tracking</h3>
+
+        <div id="orderStatusText"></div>
+
+        <div id="trackingSteps"></div>
+
+        <p>
+          Payment Status:
+          <b id="trackingPayment"></b>
+        </p>
+      </div>
+
     </div>
   </div>
 </main>
 
 <script type="module">
+
 import { initializeApp } from
-  "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
 import {
   getFirestore,
   doc,
-  getDoc
+  getDoc,
+  onSnapshot
 } from
-  "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyA4mDGe4IFM1HG26bEAIWHWgxN4th1uhvo",
@@ -111,10 +160,17 @@ const firebaseConfig = {
 
 const WHATSAPP_NUMBER = "916381630682";
 
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
 const $ = id => document.getElementById(id);
 
+let stopTracking = null;
+
 async function loadPayment() {
+
   try {
+
     const token = new URLSearchParams(
       window.location.search
     ).get("token");
@@ -123,20 +179,19 @@ async function loadPayment() {
       throw new Error("தவறான Payment Link.");
     }
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
-    const snap = await getDoc(
-      doc(db, "paymentSessions", token)
+    const sessionRef = doc(
+      db,
+      "paymentSessions",
+      token
     );
 
-    if (!snap.exists()) {
-      throw new Error(
-        "Payment விவரங்கள் கிடைக்கவில்லை. புதிய Payment Link பெறவும்."
-      );
+    const sessionSnap = await getDoc(sessionRef);
+
+    if (!sessionSnap.exists()) {
+      throw new Error("Payment விவரங்கள் கிடைக்கவில்லை.");
     }
 
-    const payment = snap.data();
+    const payment = sessionSnap.data();
 
     if (
       payment.token !== token ||
@@ -144,12 +199,6 @@ async function loadPayment() {
       Number(payment.amount) <= 0
     ) {
       throw new Error("Payment விவரங்கள் சரியாக இல்லை.");
-    }
-
-    if (payment.status === "Paid") {
-      $("paymentMessage").textContent =
-        "இந்த ஆர்டருக்கான Payment ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது.";
-      return;
     }
 
     $("amount").textContent =
@@ -164,8 +213,7 @@ async function loadPayment() {
     $("qrImage").src = payment.qrUrl;
 
     $("qrImage").onerror = () => {
-      $("paymentMessage").textContent =
-        "QR படம் ஏற்றப்படவில்லை. கடையை WhatsApp-ல் தொடர்பு கொள்ளுங்கள்.";
+      $("qrImage").alt = "QR படம் ஏற்றப்படவில்லை";
     };
 
     const params = new URLSearchParams({
@@ -193,7 +241,91 @@ async function loadPayment() {
     $("paymentDetails").classList.remove("hidden");
 
     $("paymentMessage").textContent =
-      "உங்கள் Payment விவரங்கள் தயார்.";
+      "உங்கள் ஆர்டர் விவரங்கள் தயார்.";
+
+    // Private order tracking using the session token
+    if (stopTracking) stopTracking();
+
+    stopTracking = onSnapshot(sessionRef, async sessionUpdate => {
+
+      if (!sessionUpdate.exists()) return;
+
+      const latestSession = sessionUpdate.data();
+
+      const orderId = latestSession.orderId;
+
+      if (!orderId) {
+        $("orderStatusText").textContent =
+          "Order Tracking விவரங்கள் கிடைக்கவில்லை.";
+        return;
+      }
+
+      try {
+
+        const orderSnap = await getDoc(
+          doc(db, "orders", orderId)
+        );
+
+        if (!orderSnap.exists()) {
+          throw new Error("Order கிடைக்கவில்லை.");
+        }
+
+        const order = orderSnap.data();
+
+        const status = order.status || "New";
+
+        const steps = [
+          { key: "Confirmed", label: "ஆர்டர் உறுதி செய்யப்பட்டது" },
+          { key: "Ready", label: "பொருட்கள் தயார்" },
+          { key: "Delivered", label: "ஆர்டர் வழங்கப்பட்டது" }
+        ];
+
+        const activeIndex = steps.findIndex(
+          step => step.key === status
+        );
+
+        $("orderStatusText").textContent =
+          "தற்போதைய நிலை: " +
+          ({
+            New: "ஆர்டர் பெறப்பட்டது",
+            Confirmed: "உறுதி செய்யப்பட்டது",
+            Ready: "பொருட்கள் தயார்",
+            Delivered: "வழங்கப்பட்டது"
+          }[status] || status);
+
+        $("trackingSteps").innerHTML =
+          steps.map((step, index) => {
+            const completed = activeIndex >= index;
+            const current = activeIndex === index;
+
+            return `
+              <div class="tracking-item
+                ${completed ? "active" : ""}
+                ${current ? "current" : ""}">
+                ${completed ? "✓ " : "○ "}
+                ${step.label}
+              </div>
+            `;
+          }).join("");
+
+        $("trackingPayment").textContent =
+          order.paymentStatus === "Paid"
+            ? "PAID ✓"
+            : "Payment Pending";
+
+        if (order.paymentStatus === "Paid") {
+          $("upiButton").style.display = "none";
+          $("qrImage").style.display = "none";
+        }
+
+      } catch (error) {
+        $("orderStatusText").textContent = error.message;
+      }
+
+    }, error => {
+      $("orderStatusText").textContent =
+        "Tracking Error: " + error.message;
+    });
 
   } catch (error) {
     $("paymentMessage").textContent =
@@ -204,6 +336,7 @@ async function loadPayment() {
 }
 
 loadPayment();
+
 </script>
 
 </body>
