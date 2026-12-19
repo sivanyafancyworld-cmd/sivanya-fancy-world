@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="ta">
 <head>
@@ -39,48 +38,173 @@
       text-decoration: none;
       font-weight: bold;
     }
+    .payment-error {
+      color: #b00020;
+      overflow-wrap: anywhere;
+    }
   </style>
 </head>
 <body>
-  <header class="top">
-    <div class="brand">🎀 SIVANYA FANCY WORLD</div>
-    <div class="sub">Secure Order Payment</div>
-  </header>
 
-  <main>
-    <div class="payment-box">
-      <h2>உங்கள் ஆர்டர் Payment</h2>
-      <p id="paymentMessage">Payment விவரங்கள் ஏற்றப்படுகின்றன...</p>
+<header class="top">
+  <div class="brand">🎀 SIVANYA FANCY WORLD</div>
+  <div class="sub">Secure Order Payment</div>
+</header>
 
-      <div id="paymentDetails" class="hidden">
-        <p>செலுத்த வேண்டிய தொகை</p>
-        <div class="pay-amount">
-          ₹<span id="amount">0.00</span>
-        </div>
+<main>
+  <div class="payment-box">
+    <h2>உங்கள் ஆர்டர் Payment</h2>
 
-        <img id="qrImage" class="payment-qr"
-          src="phonepe-qr.jpg" alt="PhonePe Payment QR">
+    <p id="paymentMessage">
+      Payment விவரங்கள் ஏற்றப்படுகின்றன...
+    </p>
 
-        <h3>PhonePe / UPI</h3>
-        <p id="paymentName"></p>
-        <p id="upiId"></p>
+    <div id="paymentDetails" class="hidden">
+      <p>செலுத்த வேண்டிய தொகை</p>
 
-        <a id="upiButton" class="pay-button">
-          PhonePe / UPI மூலம் செலுத்தவும்
-        </a>
-
-        <p style="margin-top:20px">
-          பணம் செலுத்திய பிறகு Screenshot-ஐ
-          எங்கள் WhatsApp எண்ணுக்கு அனுப்பவும்.
-        </p>
-
-        <a id="whatsappButton" class="pay-button">
-          WhatsApp-ல் Payment Screenshot அனுப்பவும்
-        </a>
+      <div class="pay-amount">
+        ₹<span id="amount">0.00</span>
       </div>
-    </div>
-  </main>
 
-  <script type="module" src="payment.js?v=2"></script>
+      <img id="qrImage" class="payment-qr"
+        alt="PhonePe Payment QR">
+
+      <h3>PhonePe / UPI</h3>
+      <p id="paymentName"></p>
+      <p id="upiId"></p>
+
+      <a id="upiButton" class="pay-button">
+        PhonePe / UPI மூலம் செலுத்தவும்
+      </a>
+
+      <p style="margin-top:20px">
+        பணம் செலுத்திய பிறகு Screenshot-ஐ
+        எங்கள் WhatsApp எண்ணுக்கு அனுப்பவும்.
+      </p>
+
+      <a id="whatsappButton" class="pay-button">
+        WhatsApp-ல் Payment Screenshot அனுப்பவும்
+      </a>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { initializeApp } from
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
+import {
+  getFirestore,
+  doc,
+  getDoc
+} from
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA4mDGe4IFM1HG26bEAIWHWgxN4th1uhvo",
+  authDomain: "sivanya-fancy-world.firebaseapp.com",
+  projectId: "sivanya-fancy-world",
+  storageBucket: "sivanya-fancy-world.firebasestorage.app",
+  messagingSenderId: "1065861088244",
+  appId: "1:1065861088244:web:1d120702f645463bbc6fa1"
+};
+
+const WHATSAPP_NUMBER = "916381630682";
+
+const $ = id => document.getElementById(id);
+
+async function loadPayment() {
+  try {
+    const token = new URLSearchParams(
+      window.location.search
+    ).get("token");
+
+    if (!token || !/^[a-f0-9]{32}$/i.test(token)) {
+      throw new Error("தவறான Payment Link.");
+    }
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const snap = await getDoc(
+      doc(db, "paymentSessions", token)
+    );
+
+    if (!snap.exists()) {
+      throw new Error(
+        "Payment விவரங்கள் கிடைக்கவில்லை. புதிய Payment Link பெறவும்."
+      );
+    }
+
+    const payment = snap.data();
+
+    if (
+      payment.token !== token ||
+      !Number.isFinite(Number(payment.amount)) ||
+      Number(payment.amount) <= 0
+    ) {
+      throw new Error("Payment விவரங்கள் சரியாக இல்லை.");
+    }
+
+    if (payment.status === "Paid") {
+      $("paymentMessage").textContent =
+        "இந்த ஆர்டருக்கான Payment ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது.";
+      return;
+    }
+
+    $("amount").textContent =
+      Number(payment.amount).toFixed(2);
+
+    $("paymentName").textContent =
+      "பெயர்: " + payment.paymentName;
+
+    $("upiId").textContent =
+      "UPI ID: " + payment.upiId;
+
+    $("qrImage").src = payment.qrUrl;
+
+    $("qrImage").onerror = () => {
+      $("paymentMessage").textContent =
+        "QR படம் ஏற்றப்படவில்லை. கடையை WhatsApp-ல் தொடர்பு கொள்ளுங்கள்.";
+    };
+
+    const params = new URLSearchParams({
+      pa: payment.upiId,
+      pn: payment.paymentName,
+      am: Number(payment.amount).toFixed(2),
+      cu: "INR",
+      tn: "SIVANYA FANCY WORLD Order"
+    });
+
+    $("upiButton").href =
+      "upi://pay?" + params.toString();
+
+    const whatsappMessage = [
+      "வணக்கம் SIVANYA FANCY WORLD,",
+      "எனது ஆர்டருக்கான Payment செய்துள்ளேன்.",
+      "தொகை: ₹" + Number(payment.amount).toFixed(2),
+      "Payment Screenshot இணைக்கிறேன்."
+    ].join("\n");
+
+    $("whatsappButton").href =
+      "https://wa.me/" + WHATSAPP_NUMBER +
+      "?text=" + encodeURIComponent(whatsappMessage);
+
+    $("paymentDetails").classList.remove("hidden");
+
+    $("paymentMessage").textContent =
+      "உங்கள் Payment விவரங்கள் தயார்.";
+
+  } catch (error) {
+    $("paymentMessage").textContent =
+      error.message;
+
+    $("paymentMessage").classList.add("payment-error");
+  }
+}
+
+loadPayment();
+</script>
+
 </body>
 </html>
